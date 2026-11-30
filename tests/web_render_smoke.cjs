@@ -213,7 +213,7 @@ autoContext.autoStudy={...fixture,automatic_valuation:{status:'running',phase:'�
 assert(!vm.runInContext('job=autoStudy;valuationView()',autoContext).includes('id="valuation-form"')); // unresolved evidence cannot become an editable default DCF
 assert(vm.runInContext('getValuationPanel().status()',autoContext).includes('正在处理'));
 autoContext.autoResult={inputs:{automatic_research:{},scenarios:{base:{growth:[.1]},bull:{growth:[.2]}}},policy_audit:{}};
-assert(vm.runInContext('getValuationPanel().dateChooser(autoResult)',autoContext).includes('切换日期将运行公司研究与自动估值'));
+assert(vm.runInContext('getValuationPanel().dateChooser(autoResult)',autoContext).includes('新日期将发起公司研究与自动估值'));
 assert.strictEqual(vm.runInContext("job={ticker:'MSFT'};getValuationPanel().explanation(autoResult)",autoContext),'');
 autoContext.contingentResult={currency:'USD',inputs:{automatic_research:{contingent_claims:[{label:'Guarantee <test>',maximum_exposure:200,trigger:'Conditional default',treatment:'Incremental net loss only',basis:'Not probability',source_id:'S1',quote:'Original evidence <script>',stress:[{loss_fraction:.25,per_share_reduction:5}]}]}},scenarios:{bear:{price:70},base:{price:100},bull:{price:140}}};
 const contingentBefore=JSON.stringify(autoContext.contingentResult);
@@ -336,4 +336,17 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  const html=h.nodes.get('#history').innerHTML;
  assert(html.includes('popover="auto"')&&html.includes('popovertarget="history-actions-version-one"'));
  assert(html.includes('移入回收站')&&html.includes('可在回收站恢复')&&html.includes('data-company-history'));
+}
+
+// Date controls accept company codes and comparison states do not fabricate unreviewed values.
+{
+ const h=harness();h.context.study=structuredClone(fixture);
+ vm.runInContext('job=study;companyRecords=[{ticker:"AAPL",company_name:"Apple"},{ticker:"MSFT",company_name:"Microsoft"}]',h.context);
+ const html=vm.runInContext('getValuationPanel().dateChooser(null)',h.context);
+ assert(html.includes('list="valuation-stock-options"')&&html.includes('value="MSFT"'));
+ assert(html.includes('id="valuation-date-submit"')&&html.includes('产生模型调用'));
+ h.context.pendingDates=[{id:'pending',date:'2025-10-15',status:'failed',automatic_valuation:{status:'needs_review'}}];
+ const compared=vm.runInContext('getValuationPanel().datedComparison(pendingDates)',h.context);
+ assert(compared.includes('只有一个观察日期')&&compared.includes('需要复核'));
+ assert(compared.includes('valuation-date-cards')&&compared.includes('对比基准情景经营假设'));
 }

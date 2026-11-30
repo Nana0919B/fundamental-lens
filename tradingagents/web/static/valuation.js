@@ -39,39 +39,51 @@ function historicalDataAudit(){
 }
 function valuationDateChooser(result){
   const c=valuationComparisonContext(result,job);
-  const tickers=[...new Set([job.ticker,'META','AMZN','AAPL','MSFT','NVDA','BA','0700.HK','0941.HK','0291.HK','0883.HK','2899.HK','0669.HK','0002.HK','1211.HK','1177.HK','1308.HK'])];
-  return historicalDataAudit()+`<section class="card valuation-date-bar"><form id="valuation-date-form"><label class="valuation-field">股票<select id="valuation-date-ticker">${tickers.map(t=>`<option ${t===job.ticker?'selected':''}>${escape(t)}</option>`).join('')}</select></label><label class="valuation-field">观察日期<input id="valuation-date-day" type="date" required min="2013-02-05" value="${escape(c.date||job.date)}"></label><button class="button" type="submit">更新估值</button><p role="status" id="valuation-date-status" aria-live="polite"></p></form><button class="button" type="button" id="valuation-date-compare">多日期对比</button><p class="note">在本页查看所选日期的估值与股价。切换日期将运行公司研究与自动估值，仅用观察日前披露；已有同日研究可复用。</p></section>`;
+  const companies=host.getCompanies?.()||[];
+  const tickers=[...new Set([job.ticker,...companies.map(item=>item.ticker)])];
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'});
+  return historicalDataAudit()+`<section class="card valuation-date-bar"><div class="valuation-date-heading"><div><h3>估值观察</h3><p>当前 ${escape(job.ticker)} · ${escape(c.date||job.date)}</p></div><button class="button valuation-compare-button" type="button" id="valuation-date-compare"><span aria-hidden="true">▥</span> 多日期对比 <span aria-hidden="true">↗</span></button></div><form id="valuation-date-form"><label class="valuation-field">股票代码<input id="valuation-date-ticker" list="valuation-stock-options" value="${escape(job.ticker)}" required maxlength="32" autocomplete="off" placeholder="例如 AAPL"><datalist id="valuation-stock-options">${tickers.map(t=>`<option value="${escape(t)}">${escape(companies.find(item=>item.ticker===t)?.company_name||t)}</option>`).join('')}</datalist></label><label class="valuation-field">观察日期<input id="valuation-date-day" type="date" required min="2013-02-05" max="${today}" value="${escape(c.date||job.date)}"></label><button class="button primary" id="valuation-date-submit" type="submit">更新估值 <span aria-hidden="true">→</span></button><p role="status" id="valuation-date-status" aria-live="polite"></p></form><p class="valuation-date-help">已校验的同日研究会复用；新日期将发起公司研究与自动估值，产生模型调用。仅使用观察日前已披露资料。</p></section>`;
 }
 function canonicalValue(value){
   if(Array.isArray(value))return value.map(canonicalValue);
   if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonicalValue(value[k])]));
   return value;
 }
+function verifiedDatedValue(j){
+  const record=j.automatic_valuation||{},r=j.valuation,p=r?.inputs;
+  return Boolean(record.status==='completed'&&!j.valuation_setup?.missing?.length&&p?.automatic_research&&r.input_digest&&JSON.stringify(canonicalValue(p))===JSON.stringify(canonicalValue(record.prepared?.inputs)));
+}
 function datedComparison(studies){
-  const rows=[...studies].sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.id).localeCompare(String(b.id)));
+  const rows=[...studies].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.id).localeCompare(String(a.id)));
   const status={pending:'等待研究完成',queued:'排队中',running:'核实中',needs_review:'需要复核',failed:'未完成',paused:'已暂停',not_applicable:'不适用'};
-  const note=`<p class="note">各行采用该观察日公开资料生成的独立公司预测。股价和每股价值采用同一时点股数单位；跨期拆股会改变每股单位，请优先比较相对股价差异。三情景是估值日现值，不是后续股价预测。手动调整版本不纳入对比。</p>`;
+  const valid=rows.filter(verifiedDatedValue).length;
   const data=rows.map(j=>{
-    const record=j.automatic_valuation||{},r=j.valuation,p=r?.inputs,b=p?.scenarios?.base;
-    const verified=record.status==='completed'&&!j.valuation_setup?.missing?.length&&p?.automatic_research&&r.input_digest&&JSON.stringify(canonicalValue(p))===JSON.stringify(canonicalValue(record.prepared?.inputs));
+    const record=j.automatic_valuation||{},r=j.valuation,p=r?.inputs,b=p?.scenarios?.base,verified=verifiedDatedValue(j);
     const cell=k=>verified?fixed(r.scenarios[k].price,2):'—';
     const q=verified?{price:p.market_price,date:p.market_price_date,currency:r.currency}:j.valuation_reference_quote;
-    return [escape(j.date),q?escape(q.date||'—'):'—',q?fixed(q.price,2)+' '+escape(q.currency):'—',cell('bear'),cell('base'),cell('bull'),verified?pct(r.scenarios.base.upside):'—',verified?pct(b.growth[0])+' → '+pct(b.growth.at(-1)):'—',verified?pct(b.margins[0])+' → '+pct(b.margins.at(-1)):'—',verified?pct(b.wacc):'—',verified?'已核实 · 条件估值':escape(status[record.status]||'尚无自动估值')];
+    return {j,verified,price:q?fixed(q.price,2)+' '+escape(q.currency):'—',quoteDate:q?escape(q.date||'—'):'—',
+      values:['bear','base','bull'].map(cell),upside:verified?pct(r.scenarios.base.upside):'—',
+      growth:verified?pct(b.growth[0])+' → '+pct(b.growth.at(-1)):'—',margin:verified?pct(b.margins[0])+' → '+pct(b.margins.at(-1)):'—',wacc:verified?pct(b.wacc):'—',
+      status:verified?'已核实 · 条件估值':escape(status[record.status]||(j.status==='failed'?'研究未完成':'尚无自动估值')),
+      link:`<a href="/?job=${encodeURIComponent(j.id)}#valuation">${escape(j.date)} ↗</a>`};
   });
-  return note+table(['观察日','报价日','参考股价','悲观','基准','乐观','基准较股价','估值状态'],data.map(r=>[...r.slice(0,7),r[10]]))+`<h4>基准情景经营假设</h4>`+table(['观察日','收入增长 首年→末年','营业利润率 首年→末年','WACC'],data.map(r=>[r[0],...r.slice(7,10)]))+`<div class="dialog-actions">${rows.map(j=>`<a class="button" href="/?job=${encodeURIComponent(j.id)}#valuation">打开 ${escape(j.date)} 研究</a>`).join('')}</div>`;
+  return `<div class="valuation-date-comparison">${rows.length<2?'<p class="note valuation-single-date">目前只有一个观察日期；建立其他日期的研究后，即可对比不同时点的估值。</p>':''}<div class="valuation-compare-summary"><div><strong>${rows.length}</strong><span>观察日期</span></div><div><strong>${valid}</strong><span>已核实估值</span></div><div><strong>${rows.length-valid}</strong><span>待核实 / 未完成</span></div></div><p class="note">同日优先展示最新已完成研究，未完成任务保留状态；估值未经核实则留空。点击日期打开该份研究。</p><div class="valuation-compare-table">${table(['观察日','报价日','参考股价','悲观','基准','乐观','基准较股价','估值状态'],data.map(d=>[d.link,d.quoteDate,d.price,...d.values,d.upside,d.status]))}</div><div class="valuation-date-cards">${data.map(d=>`<article><header><strong>${d.link}</strong><span>${d.status}</span></header><p>参考股价 ${d.price} · 报价日 ${d.quoteDate}</p><div class="valuation-date-values">${['悲观','基准','乐观'].map((name,i)=>`<div><span>${name}</span><strong>${d.values[i]}</strong></div>`).join('')}</div><p>基准较股价 ${d.upside}</p></article>`).join('')}</div><details class="valuation-compare-assumptions"><summary>对比基准情景经营假设</summary>${table(['观察日','收入增长 首年→末年','营业利润率 首年→末年','WACC'],data.map(d=>[escape(d.j.date),d.growth,d.margin,d.wacc]))}</details><p class="note valuation-compare-note">各期使用当时股数与报价单位；跨期拆股会改变每股数值，不代表投资收益。预测为条件估值，手动修改版本不纳入对比。</p></div>`;
 }
+let comparisonRevision=0;
 async function showDatedComparison(){
-  const ticker=job.ticker;
-  host.showDetail(ticker+' · 多日期估值对比','<p>正在读取资料库…</p>');
+  const ticker=job.ticker,sourceId=job.id,revision=++comparisonRevision;
+  host.showDetail(ticker+' · 多日期估值对比','<div class="valuation-compare-loading" role="status">正在读取各日期研究与估值…</div>');
+  const current=()=>revision===comparisonRevision&&job.id===sourceId&&$('#detail-dialog').open&&$('#detail-title').textContent===ticker+' · 多日期估值对比';
   try{
-    const listings=await Promise.all(['active','archived'].map(scope=>api('/api/jobs?scope='+scope)));
-    const ids=[...new Set(listings.flatMap(x=>x.jobs).filter(j=>j.ticker===ticker&&!j.historical_context).map(j=>j.id))];
+    const listing=await api('/api/companies/'+encodeURIComponent(ticker)+'/history');
+    const groups=new Map();for(const item of listing.jobs){if(!groups.has(item.date))groups.set(item.date,[]);groups.get(item.date).push(item);}
+    const ids=[...groups.values()].map(items=>(items.find(item=>item.status==='completed')||items[0]).id);
     const settled=await Promise.allSettled(ids.map(id=>api('/api/jobs/'+encodeURIComponent(id))));
-    if($('#detail-title').textContent!==ticker+' · 多日期估值对比')return;
-    const studies=settled.filter(x=>x.status==='fulfilled').map(x=>x.value);
-    const failed=settled.filter(x=>x.status==='rejected').length;
-    $('#detail-content').innerHTML=(studies.length?datedComparison(studies):'<p>暂无可对比研究。</p>')+(failed?`<p role="status">${failed} 份研究读取失败，请重新打开对比。</p>`:'');
-  }catch(err){if($('#detail-title').textContent===ticker+' · 多日期估值对比')$('#detail-content').textContent=err.message;}
+    if(!current())return;
+    const studies=settled.filter(x=>x.status==='fulfilled').map(x=>x.value),failed=settled.filter(x=>x.status==='rejected').length;
+    $('#detail-content').innerHTML=(studies.length?datedComparison(studies):failed?'<div class="valuation-compare-empty"><h3>研究暂时读取失败</h3><p>请重新读取，无需重复发起研究。</p></div>':'<div class="valuation-compare-empty"><h3>还没有可比较的研究</h3><p>可在观察日期中选择其他日期，建立公司研究与估值后再对比。</p></div>')+(failed?`<p class="note warn" role="status">${failed} 份研究读取失败，已加载结果仍可查看。</p>`:'')+((failed||!studies.length)?'<button class="button" id="valuation-compare-retry">重新读取</button>':'');
+    $('#valuation-compare-retry')?.addEventListener('click',showDatedComparison);
+  }catch(err){if(current()){$('#detail-content').innerHTML='<p role="alert" class="note warn">'+escape(err.message)+'</p><button class="button" id="valuation-compare-retry">重新读取</button>';$('#valuation-compare-retry').addEventListener('click',showDatedComparison);}}
 }
 function valuationModelExplanation(result){
   if(result?.inputs?.automatic_research)return '';
@@ -84,16 +96,18 @@ function valuationModelExplanation(result){
 }
 async function openDatedValuation(event){
   event.preventDefault();
-  const button=event.currentTarget.querySelector('button'),status=$('#valuation-date-status');
-  const ticker=$('#valuation-date-ticker').value,day=$('#valuation-date-day').value;
-  button.disabled=true;status.textContent='正在创建该日期的公司研究与自动估值…';
+  const form=event.currentTarget,button=form.querySelector('[type="submit"]'),status=$('#valuation-date-status');
+  const ticker=$('#valuation-date-ticker').value.trim().toUpperCase(),day=$('#valuation-date-day').value,sourceId=job.id;
+  if(button.disabled)return;
+  button.disabled=true;form.setAttribute('aria-busy','true');button.textContent='正在准备…';status.classList.remove('is-error');status.textContent='正在核对该日期研究，准备观察日前资料…';
   try{
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error('请选择有效日期');
     const result=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker,date:day,peers:[]})});
+    if(job.id!==sourceId)return;
     window.history.replaceState(null,'','/?job='+result.id+'#valuation');
-    await refresh();await select(result.id);window.scrollTo({top:0});
-  }catch(err){status.textContent=err.message;}
-  finally{button.disabled=false;}
+    await refresh();if(job.id!==sourceId)return;await select(result.id);window.scrollTo({top:0});
+  }catch(err){status.classList.add('is-error');status.textContent=err.message;}
+  finally{button.disabled=false;button.textContent='更新估值 →';form.setAttribute('aria-busy','false');}
 }
 
 function valuationInput(label,path,value,scale=1){

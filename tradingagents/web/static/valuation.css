@@ -74,3 +74,52 @@
   #workspace[data-tab="8"] #valuation-date-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.35fr); }
   #workspace[data-tab="8"] #valuation-date-form button,#workspace[data-tab="8"] #valuation-date-status { grid-column: 1 / -1; }
 }
+
+#workspace[data-tab="8"] .valuation-date-bar { padding: 22px 26px; }
+.valuation-date-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; }
+.valuation-date-heading h3 { margin: 0 0 4px; font-size: 16px; }
+.valuation-date-heading p { color: var(--muted); font-size: 12px; }
+.valuation-compare-button { display: flex; align-items: center; gap: 9px; min-height: 40px; white-space: nowrap; }
+#workspace[data-tab="8"] #valuation-date-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr) auto; align-items: end; gap: 14px; }
+#workspace[data-tab="8"] #valuation-date-form .valuation-field { margin: 0; min-width: 0; }
+#workspace[data-tab="8"] #valuation-date-form input { width: 100%; height: 44px; min-width: 0; font-size: 14px; }
+#workspace[data-tab="8"] #valuation-date-submit { min-height: 44px; padding: 10px 20px; white-space: nowrap; }
+#workspace[data-tab="8"] #valuation-date-status { grid-column: 1 / -1; margin: 0; }
+#workspace[data-tab="8"] #valuation-date-status.is-error { color: #99493b; }
+.valuation-date-help { margin-top: 13px; font-size: 12px; line-height: 1.8; color: var(--muted); }
+.valuation-compare-summary { display: flex; gap: 40px; margin-bottom: 20px; }
+.valuation-compare-summary > div { display: flex; flex-direction: column; gap: 4px; }
+.valuation-compare-summary strong { color: var(--green); font: 500 27px var(--mono); }
+.valuation-compare-summary span { color: var(--muted); font-size: 12px; }
+.valuation-compare-table { margin: 18px 0; }
+.valuation-date-comparison th { white-space: nowrap; }
+.valuation-date-comparison td { font-size: 12px; }
+.valuation-compare-assumptions { margin-top: 22px; }
+.valuation-compare-assumptions > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.valuation-compare-assumptions[open] > summary { margin-bottom: 15px; }
+.valuation-compare-note { margin-top: 20px; }
+.valuation-date-cards { display: none; }
+.valuation-compare-loading, .valuation-compare-empty { padding: 25px 0; }
+.valuation-compare-empty h3 { margin-bottom: 9px; font-size: 16px; }
+.valuation-compare-empty p { color: var(--muted); line-height: 1.8; }
+@media (max-width: 600px) {
+  #workspace[data-tab="8"] .valuation-date-bar { padding: 20px; }
+  .valuation-date-heading { align-items: flex-start; gap: 10px; }
+  .valuation-compare-button { padding: 8px 10px; font-size: 12px; }
+  #workspace[data-tab="8"] #valuation-date-form { grid-template-columns: minmax(0,1fr) minmax(0,1.25fr); }
+  #workspace[data-tab="8"] #valuation-date-form input { font-size: 16px; }
+  #workspace[data-tab="8"] #valuation-date-submit { grid-column: 1 / -1; width: 100%; }
+  .valuation-compare-summary { gap: 24px; }
+  .valuation-compare-table { display: none; }
+  .valuation-date-cards { display: block; }
+  .valuation-date-cards article { padding: 22px 0; border-bottom: 1px solid var(--line); }
+  .valuation-date-cards header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .valuation-date-cards header > span, .valuation-date-cards p { font-size: 12px; color: var(--muted); }
+  .valuation-date-cards p { margin: 10px 0 0; }
+  .valuation-date-values { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 16px; }
+  .valuation-date-values > div { display: flex; flex-direction: column; gap: 5px; }
+  .valuation-date-values span { color: var(--muted); font-size: 11px; }
+  .valuation-date-values strong { font: 500 18px var(--mono); }
+}
+#workspace[data-tab="8"] .valuation-field small { font-size: 12px; }
+@media (max-width: 600px) { #workspace[data-tab="8"] .valuation-field input, #workspace[data-tab="8"] .valuation-field textarea { font-size: 16px; } }
