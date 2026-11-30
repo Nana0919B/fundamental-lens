@@ -58,6 +58,17 @@
       <div class="dialog-actions"><button type="button" class="button" data-close-dialog="research-dialog">取消</button><button id="submit" type="submit" class="button primary">发起分析 ↗</button></div>
     </form>
   </dialog>
+  <dialog id="comparison-dialog" class="dialog compact" aria-labelledby="comparison-title">
+    <div class="dialog-header"><h2 id="comparison-title">发起比较分析</h2><button type="button" class="icon-button" data-close-dialog="comparison-dialog" aria-label="关闭比较分析">×</button></div>
+    <form id="comparison-form" class="dialog-body">
+      <label class="field">研究公司<input id="comparison-ticker" readonly></label>
+      <label class="field">观察日期<input type="date" id="comparison-date" required></label>
+      <label class="field">比较公司（最多 5 家）<button type="button" id="comparison-load-peers" class="text-button">载入同行池</button><input id="comparison-peers" required maxlength="180" placeholder="例如 MSFT, GOOGL"></label>
+      <p class="form-note">创建新的完整研究版本，比较公司资料将参与研究和风险评估，完成后自动估值，会产生模型调用。原研究保留。历史同行快照尚未接入，历史日期比较暂不可用，可将日期改为今日。</p>
+      <p id="comparison-error" role="alert" class="note warn"></p>
+      <div class="dialog-actions"><button type="button" class="button" data-close-dialog="comparison-dialog">取消</button><button class="button primary" id="comparison-submit" type="submit">发起比较分析</button></div>
+    </form>
+  </dialog>
   <dialog id="detail-dialog" class="dialog" aria-labelledby="detail-title"><div class="dialog-header"><h2 id="detail-title"></h2><button class="icon-button" data-close-dialog="detail-dialog" aria-label="关闭详情">×</button></div><div id="detail-content" class="dialog-body"></div></dialog>
   <dialog id="search-dialog" class="dialog compact" aria-labelledby="search-title"><div class="dialog-header"><h2 id="search-title">查找研究</h2><button class="icon-button" data-close-dialog="search-dialog" aria-label="关闭搜索">×</button></div><div class="dialog-body"><input id="search-input" class="search-input" placeholder="输入公司名称或股票代码" aria-label="查找已有研究" autocomplete="off"><div id="search-results"></div></div></dialog>
   <div id="toast" class="toast" role="status" hidden></div>

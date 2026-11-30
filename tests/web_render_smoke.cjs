@@ -289,3 +289,14 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  assert.equal((h.nodes.get('#history').innerHTML.match(/class="history-row"/g)||[]).length,2);
  assert(h.nodes.get('#content').innerHTML.includes('返回最新研究'));
 }
+
+
+// Comparison controls are available with and without existing peers.
+{
+ const h=harness();h.context.archiveJob=structuredClone(fixture);
+ vm.runInContext('job=archiveJob;tab=6;draw()',h.context);
+ assert(h.nodes.get('#content').innerHTML.includes('data-start-comparison'));
+ vm.runInContext('openComparison()',h.context);
+ assert.equal(h.nodes.get('#comparison-ticker').value,'AAPL');
+ assert.equal(h.nodes.get('#comparison-dialog').open,true);
+}

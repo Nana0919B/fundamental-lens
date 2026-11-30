@@ -3,7 +3,7 @@ let selected=new URLSearchParams(globalThis.location?.search||'').get('job')||nu
 let selectionRevision=0,submitting=false,chartMode='revenue',toastTimer=null;
 let metricKey='net_margin',financialQuery='',financialRow='';
 let environmentMetric='score',environmentRange=30;
-let companyRecords=[],companyFilter='';
+let companyRecords=[],comparisonContext=null,companyFilter='';
 const jobCache=new Map(), reportCache=new Map();
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(v,d=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('zh-CN',{maximumFractionDigits:d});
@@ -495,7 +495,7 @@ function draw(){
   else if(tab===4){html=metricsView();
   }else if(tab===6){
     const peers=job.peers_data||[];
-    html=alignedComparison()+card('同行比较',peers.length?table(['公司','交易币种','PE · TTM','PB','ROE','净利率','收入增长率'],[{symbol:job.ticker,...p},...peers].map(x=>[x.symbol+(x.error?'（不可用）':''),x.currency||'—',num(x.trailingPE),num(x.priceToBook),pct(x.returnOnEquity),pct(x.profitMargins),pct(x.revenueGrowth)])):'<p class="note">本次未选择同行。发起研究时，在“比较公司”中输入股票代码，使用逗号分隔。</p>')+`<p class="note warn">同行由你选择，建议使用业务模式和会计口径接近的公司。不混合不同币种的金额，不自动生成行业排名。</p>`+trend('Total Revenue','自身历史比较 · 营收');
+    html=moduleHeader('比较分析','同一研究快照下的同行资料',`<button class="button primary" data-start-comparison>发起比较分析</button>`)+alignedComparison()+card('同行比较',peers.length?table(['公司','交易币种','PE · TTM','PB','ROE','净利率','收入增长率'],[{symbol:job.ticker,...p},...peers].map(x=>[x.symbol+(x.error?'（不可用）':''),x.currency||'—',num(x.trailingPE),num(x.priceToBook),pct(x.returnOnEquity),pct(x.profitMargins),pct(x.revenueGrowth)])):'<p class="note">本次未选择同行。点击“发起比较分析”选择比较公司，创建新的研究版本。</p>')+`<p class="note warn">同行由你选择，建议使用业务模式和会计口径接近的公司。不混合不同币种的金额，不自动生成行业排名。</p>`+trend('Total Revenue','自身历史比较 · 营收');
   }
   const paused=job.status==='paused'||(tab===8&&job.automatic_valuation?.status==='paused');
   const active=['running','queued'].includes(job.status)||(tab===8&&['running','queued'].includes(job.automatic_valuation?.status));
@@ -616,6 +616,30 @@ async function submitResearch(e){
   finally{submitting=false;$('#submit').disabled=false;$('#submit').textContent='发起分析 ↗';}
 }
 async function awaitCompanyHistory(id){await chooseStudy(id);await showCompanyHistory();}
+function openComparison(){
+  if(!job)return;
+  comparisonContext={ticker:job.ticker,date:job.date};
+  $('#comparison-ticker').value=job.ticker;$('#comparison-date').value=job.date;
+  $('#comparison-peers').value=(job.peers||[]).join(', ');$('#comparison-error').textContent='';
+  $('#comparison-dialog').showModal();$('#comparison-peers').focus();
+}
+async function submitComparison(event){
+  event.preventDefault();const context=comparisonContext;if(!context)return;
+  const button=$('#comparison-submit');if(button.disabled)return;button.disabled=true;
+  $('#comparison-error').textContent='';
+  try{
+    const peers=[...new Set($('#comparison-peers').value.split(/[,，\s]+/).filter(Boolean).map(normalizedCompany))].filter(p=>p!==normalizedCompany(context.ticker));
+    if(!peers.length||peers.length>5)throw Error('请选择 1 至 5 家不同的比较公司，不能包含研究公司自身。');
+    const result=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker:context.ticker,date:$('#comparison-date').value,peers})});
+    $('#comparison-dialog').close();selected=result.id;tab=6;await select(result.id);await refresh();toast('比较研究已创建，原研究已保留。');
+  }catch(e){$('#comparison-error').textContent=e.message;}
+  finally{button.disabled=false;}
+}
+$('#comparison-form').onsubmit=submitComparison;
+$('#comparison-load-peers').onclick=async()=>{
+  try{const data=await api('/api/peers/'+encodeURIComponent(comparisonContext.ticker));$('#comparison-peers').value=data.peers.join(', ');}
+  catch(e){$('#comparison-error').textContent=e.message;}
+};
 function openSearch(){
   $('#search-input').value='';renderSearch();
   if(!$('#search-dialog').open)$('#search-dialog').showModal();
@@ -652,6 +676,7 @@ $('#mobile-actions').onclick=()=>{
 };
 document.addEventListener('click',e=>{
   if(e.target.closest('[data-new-research]'))openResearch();
+  if(e.target.closest('[data-start-comparison]'))openComparison();
   const companyHistory=e.target.closest('[data-company-history]');
   if(companyHistory){awaitCompanyHistory(companyHistory.dataset.companyHistory);}
   const latest=e.target.closest('[data-return-latest]');if(latest)chooseStudy(latest.dataset.returnLatest);
