@@ -287,7 +287,9 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  vm.runInContext('job=archiveJob',h.context);
  h.context.archiveJob.report_html.operating_report='<h2>盈利来源</h2><p>已披露事实：订阅收入</p><h2>未来业务与盈利判断</h2><p>分析判断：关注续费率</p><h2>风险提示</h2><p>成本风险</p>';
  const business=vm.runInContext('operatingBusinessView()',h.context);
- assert(business.includes('订阅收入')&&business.includes('关注续费率'));
+ assert(business.includes('订阅收入'));
+ vm.runInContext("businessViews.set(job.id,'outlook')",h.context);
+ assert(vm.runInContext('operatingBusinessView()',h.context).includes('关注续费率'));
  assert(!business.includes('成本风险'));
 }
 
@@ -308,4 +310,21 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  h.context.auditJob.research_snapshot.company={filings:{documents:[{form:'10-Q',filed:'2025-08-01',period:'2025-06-30'}]}};
  const html=vm.runInContext('job=auditJob;getValuationPanel().dateChooser(null)',h.context);
  assert(html.includes('历史数据核验')&&html.includes('2025-10-15')&&html.includes('2025-10-14')&&html.includes('2025-08-01'));
+}
+
+// Nested business evidence stays behind individual disclosures; no content is discarded.
+{
+ const h=harness();h.context.businessJob=structuredClone(fixture);
+ const items=Array.from({length:5},(_,i)=>`<li><p><strong>分析判断</strong>：经营结论 ${i+1}</p><ul><li>期间 / 预测期限：未来两年</li><li>依据：归档证据 ${i+1}</li><li>成立条件与验证指标：观察续费率</li><li>证据索引：<a href="#evidence-fact-${i}">字段 ${i}</a></li></ul></li>`).join('');
+ h.context.businessJob.report_html.operating_report=`<h2>盈利来源</h2><ul>${items}</ul><h2>未来业务与盈利判断</h2><ul>${items}</ul>`;
+ vm.runInContext('job=businessJob',h.context);
+ assert.equal(vm.runInContext(`businessListItems('<ul><li>one<ul><li>nested</li></ul></li><li>two</li></ul>').length`,h.context),2);
+ const html=vm.runInContext('operatingBusinessView()',h.context);
+ assert.equal((html.match(/class="business-point"/g)||[]).length,5);
+ assert(html.includes('查看其余 2 条盈利来源')&&html.includes('收起其余 2 条盈利来源'));
+ assert(html.includes('business-sources')&&html.includes('查看原始字段与引用（1）'));
+ assert(html.includes('归档证据 5')&&html.includes('#evidence-fact-4'));
+ assert(!html.includes('data-business-detail="version-one:profit:0" open'));
+ vm.runInContext(`businessExpanded.add(job.id+':profit:0')`,h.context);
+ assert(vm.runInContext('operatingBusinessView()',h.context).includes('data-business-detail="version-one:profit:0" open'));
 }

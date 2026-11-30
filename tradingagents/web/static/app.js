@@ -253,10 +253,48 @@ function compactNewsHTML(html){
   });
   return root.innerHTML;
 }
+const businessViews=new Map(),businessExpanded=new Set();
+function businessText(html){
+  const entities={amp:'&',lt:'<',gt:'>',quot:'"','#39':"'",nbsp:' '};
+  return String(html).replace(/<[^>]*>/g,' ').replace(/&(amp|lt|gt|quot|#39|nbsp);/g,(_,key)=>entities[key]).replace(/\s+/g,' ').trim();
+}
+function businessListItems(html){
+  const rows=[];let depth=0,start=0;
+  for(const token of html.matchAll(/<\/?li\b[^>]*>/gi)){
+    if(!token[0].startsWith('</')){if(depth===0)start=token.index+token[0].length;depth++;}
+    else if(depth>0&&--depth===0)rows.push(html.slice(start,token.index));
+  }
+  return rows;
+}
+function businessPoint(item,index,mode){
+  const head=item.split(/<ul\b/i)[0],mark=head.match(/<strong[^>]*>(.*?)<\/strong>/i);
+  const label=mark?businessText(mark[1]):'';
+  const classified=['已披露事实','资料所载事实','分析判断','资料不足','证据不足'].includes(label);
+  const title=businessText(classified?head.replace(mark[0],''):head).replace(/^[：:\s]+/,'');
+  const kind=/不足/.test(label)?'missing':/事实/.test(label)?'fact':'judgment';
+  const key=job.id+':'+mode+':'+index;
+  const fields=businessListItems(item.slice(head.length));
+  const fieldLabels=[[/^(期间|预测期限)/,'期间与期限'],[/^(依据|证据(?!索引))/,'判断依据'],[/^(成立条件|验证方式|验证指标)/,'成立条件与验证指标'],[/^证据索引/,'原始证据']];
+  const details=fields.map(body=>{
+    const plain=businessText(body),label=fieldLabels.find(([re])=>re.test(plain))?.[1]||'补充说明';
+    const value=body.replace(/^(?:\s*<p>)?[^：:]*[：:]\s*/,'').replace(/<\/p>\s*$/,'');
+    const sourcesKey=key+':sources';
+    const display=label==='原始证据'?`<details class="business-sources" data-business-detail="${escape(sourcesKey)}" ${businessExpanded.has(sourcesKey)?'open':''}><summary>查看原始字段与引用（${(value.match(/<a\b/g)||[]).length||'—'}）</summary><div>${value}</div></details>`:value;
+    return `<div class="business-field"><dt>${escape(label)}</dt><dd>${display}</dd></div>`;
+  }).join('');
+  return `<details class="business-point" data-business-detail="${escape(key)}" ${businessExpanded.has(key)?'open':''}><summary><span class="business-number">${String(index+1).padStart(2,'0')}</span><span class="business-point-main"><span class="business-kind ${kind}">${escape(classified?label:'归档观点')}</span><span class="business-point-title">${escape(title||'查看归档判断')}</span></span><span class="business-expand" aria-hidden="true">＋</span></summary><div class="business-point-body"><dl>${details||`<div class="business-field"><dt>归档说明</dt><dd>${item.slice(head.length)||'<p>本条未附独立证据，请核查完整原文。</p>'}</dd></div>`}</dl></div></details>`;
+}
 function operatingBusinessView(){
   const html=job.report_html?.operating_report||'';
-  const section=title=>[...html.matchAll(/<h2[^>]*>(.*?)<\/h2>([\s\S]*?)(?=<h2|$)/g)].find(match=>match[1]===title)?.[2];
-  return card('盈利来源与未来业务判断',`<div class="business-outlook"><section><h4>公司靠什么赚钱</h4>${section('盈利来源')||'<p class="note">本版本未单独归档盈利来源。可阅读完整经营报告，或新建研究生成；不补造分部占比。</p>'}</section><section><h4>未来业务与盈利判断</h4>${section('未来业务与盈利判断')||'<p class="note">本版本未生成此模块。未来业务与盈利判断需要结合观察日前披露和明确假设。</p>'}</section></div><p class="note">事实、分析判断与资料不足分别标注；预测不是已发生结果，成立条件与验证指标见每条判断。</p>`);
+  const section=title=>[...html.matchAll(/<h2[^>]*>(.*?)<\/h2>([\s\S]*?)(?=<h2|$)/g)].find(match=>match[1]===title)?.[2]||'';
+  const sections={profit:section('盈利来源'),outlook:section('未来业务与盈利判断')};
+  const lists=Object.fromEntries(Object.entries(sections).map(([key,value])=>[key,businessListItems(value)]));
+  const mode=businessViews.get(job.id)||'profit',label=mode==='profit'?'盈利来源':'未来判断';
+  const points=lists[mode],extraKey=job.id+':'+mode+':more';
+  const row=(item,index)=>businessPoint(item,index,mode);
+  const body=points.length?points.slice(0,3).map(row).join('')+(points.length>3?`<details class="business-more" data-business-detail="${escape(extraKey)}" ${businessExpanded.has(extraKey)?'open':''}><summary><span class="business-more-closed">查看其余 ${points.length-3} 条${label}</span><span class="business-more-open">收起其余 ${points.length-3} 条${label}</span><span aria-hidden="true">⌄</span></summary>${points.slice(3).map((item,index)=>row(item,index+3)).join('')}</details>`:''):sections[mode]?`<details class="business-fallback"><summary>查看归档${label}</summary><div class="prose">${sections[mode]}</div></details>`:`<p class="note business-empty">本版本未单独归档${label}，可在完整经营报告中核查。</p>`;
+  const note=sections.profit.match(/<blockquote>([\s\S]*?)<\/blockquote>/)?.[1];
+  return `<section class="card business-outlook" aria-label="盈利来源与未来业务判断"><div class="business-heading"><h3>盈利来源与未来业务判断</h3>${reportButton('operating_report','完整经营分析','完整原文')}</div><div class="business-controls"><div class="business-tabs" role="tablist" aria-label="经营判断类型">${[['profit','盈利来源'],['outlook','未来判断']].map(([key,title])=>`<button type="button" role="tab" id="business-tab-${key}" aria-controls="business-panel" aria-selected="${key===mode}" tabindex="${key===mode?0:-1}" data-business-mode="${key}">${title}<span>${lists[key].length||'—'}</span></button>`).join('')}</div><span class="business-date">研究 ${escape(job.date)}</span></div><div id="business-panel" role="tabpanel" aria-labelledby="business-tab-${mode}">${body}</div><div class="business-footer"><span>点击结论展开依据与验证条件</span><details class="business-provenance"><summary>资料口径</summary><div>${note||'<p>内容来自本份归档经营报告；预测为条件判断，资料不足不补造数值。</p>'}</div></details></div></section>`;
 }
 function operatingView(){
   const a=job.research_snapshot?.analytics||{},latest=a.history?.[0],currency=job.data.profile?.financialCurrency||'币种未提供';
@@ -426,6 +464,17 @@ function internationalEnvironmentBody(c){
   return html;
 }
 function bindContent(){
+  $('#content').querySelectorAll('[data-business-mode]').forEach(button=>{
+    const activate=mode=>{businessViews.set(job.id,mode);draw();$('#business-tab-'+mode)?.focus({preventScroll:true});};
+    button.addEventListener('click',()=>activate(button.dataset.businessMode));
+    button.addEventListener('keydown',event=>{
+      if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();activate(event.key==='Home'?'profit':event.key==='End'?'outlook':button.dataset.businessMode==='profit'?'outlook':'profit');}
+    });
+  });
+  $('#content').querySelectorAll('[data-business-detail]').forEach(detail=>detail.addEventListener('toggle',()=>{
+    if(detail.open)businessExpanded.add(detail.dataset.businessDetail);else businessExpanded.delete(detail.dataset.businessDetail);
+  }));
+
   $('#content').querySelectorAll('[data-env-metric]').forEach(b=>b.addEventListener('click',()=>{environmentMetric=b.dataset.envMetric;draw();}));
   $('#content').querySelectorAll('[data-env-range]').forEach(b=>b.addEventListener('click',()=>{environmentRange=Number(b.dataset.envRange);draw();}));
   $('#content').querySelectorAll('[data-env-point]').forEach(point=>{
@@ -511,7 +560,7 @@ function draw(){
   const company=companyFor(job.ticker);
   const versionNotice=company&&company.id!==job.id?`<div class="notice version-notice">历史版本 · ${escape(job.date)}<button class="button" data-return-latest="${escape(company.id)}">返回最新研究 · ${escape(company.date)}</button></div>`:'';
   $('#content').innerHTML=versionNotice+html+evidencePanel()+(tab===3?filingPanel():'')+source();
-  $('#content').querySelectorAll('details').forEach(d=>{if(openDetails.includes(d.querySelector('summary')?.textContent))d.open=true;});
+  $('#content').querySelectorAll('details').forEach(d=>{if(!d.dataset.businessDetail&&openDetails.includes(d.querySelector('summary')?.textContent))d.open=true;});
   bindContent();if(tab===8){try{getValuationPanel().bind();}catch(err){console.error('Valuation controls failed',err);}}requestAnimationFrame(updateTabHint);
 }
 function chooseStudy(id){
