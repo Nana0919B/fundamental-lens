@@ -556,3 +556,8 @@ footer { padding-top: 15px; display: flex; justify-content: space-between; gap: 
 .history-menu button:hover { background: #eaf0e7; }
 .library-row { padding: 16px 0; border-bottom: 1px solid #dce3d9; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .library-row p { margin: 6px 0; }
+
+.company-filter { width: calc(100% - 32px); margin: 0 16px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); font: 12px var(--sans); }
+.history-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version-notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.history-text small:last-child { white-space: normal; font-size: 10px; line-height: 1.6; }

@@ -35,6 +35,7 @@ from tradingagents.report_html import render_report
 from tradingagents.reporting import _report_parts, write_report_tree
 from tradingagents.web import backtest_api
 from tradingagents.web.bootstrap import initialize_shared_data
+from tradingagents.web.company_library import companies
 from tradingagents.web.presentation import present_report, readable_evidence
 
 BACKTESTS_PAUSED = True  # Keep archives readable; pause new strategy simulations.
@@ -402,6 +403,7 @@ def run_job(job_id):
         update(
             job_id,
             status="completed",
+            completed_at=datetime.now().astimezone().isoformat(),
             phase="分析完成",
             reports=reports,
             rating=rating,
@@ -647,12 +649,25 @@ class Handler(BaseHTTPRequestHandler):
                     for job in JOBS.values()
                     if job.get("library_state", "active") == scope
                 ]
+                company_records = companies(list(JOBS.values()))
             return self.send(
                 {
                     "jobs": sorted(jobs, key=lambda j: j["created_at"], reverse=True),
                     "today": today(),
+                    "companies": company_records,
                 }
             )
+        if path.startswith('/api/companies/') and path.endswith('/history'):
+            from urllib.parse import unquote
+
+            from tradingagents.web.company_library import history
+            try:
+                ticker = symbol(unquote(path.split('/')[-2]))
+                with LOCK:
+                    records = history(list(JOBS.values()), ticker)
+                return self.send({'jobs': records})
+            except ValueError as exc:
+                return self.send({'error': str(exc)}, 400)
         if path.startswith("/api/peers/"):
             try:
                 ticker = symbol(

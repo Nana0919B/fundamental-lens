@@ -3,6 +3,7 @@ let selected=new URLSearchParams(globalThis.location?.search||'').get('job')||nu
 let selectionRevision=0,submitting=false,chartMode='revenue',toastTimer=null;
 let metricKey='net_margin',financialQuery='',financialRow='';
 let environmentMetric='score',environmentRange=30;
+let companyRecords=[],companyFilter='';
 const jobCache=new Map(), reportCache=new Map();
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(v,d=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('zh-CN',{maximumFractionDigits:d});
@@ -502,7 +503,9 @@ function draw(){
   else if(active)html=card(job.pause_requested?'正在暂停':job.status==='completed'?'估值处理中':'分析进行中',`<p class="note">${escape(job.pause_requested?'等待当前模型调用或并行批次结束后暂停，已完成结果会保留。':(job.status==='completed'?job.automatic_valuation?.phase:job.phase)||'等待执行')}</p><button class="button" id="pause-research" type="button" ${job.pause_requested?'disabled':''}>${job.pause_requested?'正在暂停…':'暂停'}</button>`)+html;
   if(job.status==='failed')html=`<div class="card"><p class="note">研究未完成，已完成的分析保留在各栏目中。</p><button class="button" id="retry-research" type="button">重试这份研究（复用财务数据）</button></div>`+html;
   const openDetails=[...$('#content').querySelectorAll('details[open]')].map(d=>d.querySelector('summary')?.textContent);
-  $('#content').innerHTML=html+evidencePanel()+(tab===3?filingPanel():'')+source();
+  const company=companyFor(job.ticker);
+  const versionNotice=company&&company.id!==job.id?`<div class="notice version-notice">历史版本 · ${escape(job.date)}<button class="button" data-return-latest="${escape(company.id)}">返回最新研究 · ${escape(company.date)}</button></div>`:'';
+  $('#content').innerHTML=versionNotice+html+evidencePanel()+(tab===3?filingPanel():'')+source();
   $('#content').querySelectorAll('details').forEach(d=>{if(openDetails.includes(d.querySelector('summary')?.textContent))d.open=true;});
   bindContent();if(tab===8){try{getValuationPanel().bind();}catch(err){console.error('Valuation controls failed',err);}}requestAnimationFrame(updateTabHint);
 }
@@ -556,23 +559,44 @@ document.addEventListener('click',e=>{
   const action=e.target.closest('[data-library-action]');if(action)changeLibraryState(action.dataset.jobId,action.dataset.libraryAction);
   const open=e.target.closest('[data-library-open]');if(open){$('#detail-dialog').close();chooseStudy(open.dataset.libraryOpen);}
 });
+function companyFor(ticker){return companyRecords.find(c=>c.company_key===normalizedCompany(ticker));}
+function normalizedCompany(ticker){
+  let key=String(ticker||'').trim().toUpperCase().replace(/\.SH$/,'.SS');
+  return key.replace(/^(\d{1,5})\.HK$/,(_,n)=>String(Number(n)).padStart(4,'0')+'.HK');
+}
+function fallbackCompanies(rows){
+  const groups=new Map();for(const r of rows){const k=normalizedCompany(r.ticker);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
+  const order=(a,b)=>String(b.date).localeCompare(String(a.date))||String(b.completed_at||b.created_at||'').localeCompare(String(a.completed_at||a.created_at||''))||String(b.id).localeCompare(String(a.id));
+  return [...groups].map(([company_key,versions])=>{const completed=versions.filter(j=>j.status==='completed');return {...[...(completed.length?completed:versions)].sort(order)[0],company_key,research_count:versions.length,tasks:versions.filter(j=>j.status!=='completed').sort(order)};}).sort(order);
+}
+async function showCompanyHistory(){
+  if(!job)return;
+  const ticker=job.ticker;
+  showDetail(ticker+' · 历史研究','<p>正在读取历史研究…</p>');
+  try{
+    const data=await api('/api/companies/'+encodeURIComponent(ticker)+'/history');
+    if($('#detail-title').textContent!==ticker+' · 历史研究')return;
+    $('#detail-content').innerHTML='<p class="note">所有研究按观察日期排列，原报告、快照及估值版本保留。</p><div class="library-list">'+data.jobs.map(j=>`<article class="library-row"><div><strong>${escape(j.date)}</strong><p>${escape(statusLabel(j.status))} · ${escape(j.company_name||j.ticker)}${j.library_state==='archived'?' · 已归档':''}</p></div><button class="button" data-library-open="${escape(j.id)}">查看研究</button></article>`).join('')+'</div>'+versionsPanel();
+  }catch(e){if($('#detail-title').textContent===ticker+' · 历史研究')$('#detail-content').textContent=e.message;}
+}
 function renderHistory(){
-  $('#history-count').textContent=String(jobs.length).padStart(2,'0');
-  $('#history').innerHTML=jobs.length?jobs.slice(0,15).map(j=>`<div class="history-row"><button data-id="${escape(j.id)}" class="history-item ${selected===j.id?'selected':''}" aria-current="${selected===j.id?'true':'false'}" title="${escape(j.ticker+' · '+j.date+' · '+statusLabel(j.status))}"><span class="history-monogram">${monogram(jobName(j)||j.ticker)}</span><span class="history-text"><strong>${escape(j.ticker)}</strong><small>${escape(historyTime(j))}</small></span><span class="history-check" aria-label="${escape(statusLabel(j.status))}">${j.status==='completed'?icon('check',14):j.status==='failed'?'!':icon('clock',14)}</span></button><details class="history-menu"><summary aria-label="整理 ${escape(j.ticker)} ${escape(j.date)}">⋯</summary><div><button data-library-action="archived" data-job-id="${escape(j.id)}">归档</button><button data-library-action="trash" data-job-id="${escape(j.id)}">删除</button></div></details></div>`).join(''):'<p class="history-empty">还没有研究记录。</p>';
+  $('#history-count').textContent=String(companyRecords.length).padStart(2,'0');
+  const rows=companyRecords.filter(j=>(j.ticker+' '+jobName(j)).toLocaleLowerCase().includes(companyFilter));
+  $('#history').innerHTML=rows.length?rows.map(j=>`<div class="history-row"><button data-id="${escape(j.id)}" class="history-item ${job&&normalizedCompany(job.ticker)===j.company_key?'selected':''}" aria-current="${job&&normalizedCompany(job.ticker)===j.company_key?'true':'false'}" title="${escape((jobName(j)||j.ticker)+' · '+j.date)}"><span class="history-monogram">${monogram(jobName(j)||j.ticker)}</span><span class="history-text"><strong>${escape(j.ticker)}</strong><small>${escape(jobName(j)||'公司研究')}</small><small>${escape(j.date)} · ${j.research_count} 份研究${j.tasks?.length?' · '+escape(statusLabel(j.tasks[0].status)):''}</small></span><span class="history-check">${j.status==='completed'?icon('check',14):icon('clock',14)}</span></button><details class="history-menu"><summary aria-label="整理 ${escape(j.ticker)}">⋯</summary><div><button data-company-history="${escape(j.id)}">历史研究</button><button data-library-action="archived" data-job-id="${escape(j.id)}">归档此版本</button><button data-library-action="trash" data-job-id="${escape(j.id)}">删除此版本</button></div></details></div>`).join(''):'<p class="history-empty">没有匹配的公司。</p>';
   $('#history').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>chooseStudy(b.dataset.id));
 }
 function renderSearch(){
   const text=$('#search-input').value.trim().toLocaleLowerCase();
-  const matches=jobs.filter(j=>(j.ticker+' '+jobName(j)).toLocaleLowerCase().includes(text));
-  $('#search-results').innerHTML=matches.length?matches.slice(0,20).map(j=>`<button class="search-result" data-result-id="${escape(j.id)}"><span><b>${escape(j.ticker)}</b><span class="result-name">${escape(jobName(j)||'公司研究')}</span></span><small>${escape(j.date)} · ${escape(statusLabel(j.status))}</small></button>`).join(''):'<p class="note">没有找到已有研究，可通过“新建研究”建立新的分析。</p>';
+  const matches=companyRecords.filter(j=>(j.ticker+' '+jobName(j)).toLocaleLowerCase().includes(text));
+  $('#search-results').innerHTML=matches.length?matches.map(j=>`<button class="search-result" data-result-id="${escape(j.id)}"><span><b>${escape(j.ticker)}</b><span class="result-name">${escape(jobName(j)||'公司研究')}</span></span><small>${escape(j.date)} · ${escape(statusLabel(j.status))}</small></button>`).join(''):'<p class="note">没有找到公司，可新建研究。</p>';
 }
 async function refresh(){
   if(loading)return;loading=true;
   try{
-    const data=await api('/api/jobs');jobs=data.jobs;renderHistory();
+    const data=await api('/api/jobs');jobs=data.jobs;companyRecords=data.companies||fallbackCompanies(jobs);renderHistory();
     $('#connection-state').innerHTML='<i></i> 研究工作台';$('#connection-state').className='';
     if(selected)await select(selected);
-    else if(jobs.length)await select(jobs[0].id);
+    else if(companyRecords.length)await select(companyRecords[0].id);
     else{$('#empty').hidden=false;$('#workspace').hidden=true;}
     if($('#search-dialog').open)renderSearch();
   }catch(e){
@@ -591,6 +615,7 @@ async function submitResearch(e){
   }catch(e){error(e.message);}
   finally{submitting=false;$('#submit').disabled=false;$('#submit').textContent='发起分析 ↗';}
 }
+async function awaitCompanyHistory(id){await chooseStudy(id);await showCompanyHistory();}
 function openSearch(){
   $('#search-input').value='';renderSearch();
   if(!$('#search-dialog').open)$('#search-dialog').showModal();
@@ -613,7 +638,9 @@ $('#show-sources').onclick=()=>{setSidebar(false);showSources();};
 $('#open-search').innerHTML=icon('search',16)+'<span>查找研究</span><kbd>⌘ K</kbd>';
 $('#open-search').onclick=openSearch;
 $('#search-input').addEventListener('input',renderSearch);
-$('#show-versions').onclick=()=>showDetail('研究归档',versionsPanel()||'<p class="note">本次归档暂无版本记录。</p>');
+$('#show-versions').textContent='历史研究';
+$('#show-versions').onclick=showCompanyHistory;
+$('#company-filter').addEventListener('input',e=>{companyFilter=e.target.value.trim().toLocaleLowerCase();renderHistory();});
 $('#toggle-sidebar').onclick=()=>setSidebar(!document.body.classList.contains('sidebar-open'));
 $('#sidebar-shade').onclick=()=>setSidebar(false);
 $('#tab-next').onclick=()=>$('#tabs').scrollBy({left:185,behavior:'smooth'});
@@ -625,6 +652,10 @@ $('#mobile-actions').onclick=()=>{
 };
 document.addEventListener('click',e=>{
   if(e.target.closest('[data-new-research]'))openResearch();
+  const companyHistory=e.target.closest('[data-company-history]');
+  if(companyHistory){awaitCompanyHistory(companyHistory.dataset.companyHistory);}
+  const latest=e.target.closest('[data-return-latest]');if(latest)chooseStudy(latest.dataset.returnLatest);
+
   const close=e.target.closest('[data-close-dialog]');
   if(close)document.getElementById(close.dataset.closeDialog)?.close();
   const reportLink=e.target.closest('[data-report]');

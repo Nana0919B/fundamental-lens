@@ -272,3 +272,20 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  const html=vm.runInContext('job=auditJob;getValuationPanel().dateChooser(null)',h.context);
  assert(html.includes('历史数据核验')&&html.includes('2025-10-15')&&html.includes('2025-10-14')&&html.includes('2025-08-01'));
 }
+
+// Company navigation groups versions and opens the latest observation, not the newest backfill.
+{
+ const h=harness();h.context.versions=[
+  {id:'old',ticker:'AAPL',date:'2025-10-15',status:'completed',created_at:'2026-11-30'},
+  {id:'latest',ticker:'AAPL',date:'2026-11-28',status:'completed',created_at:'2026-11-28'},
+  {id:'pending',ticker:'AAPL',date:'2026-11-30',status:'running',created_at:'2026-11-30'},
+  {id:'hk1',ticker:'00700.HK',date:'2025-10-15',status:'completed'},
+  {id:'hk2',ticker:'0700.HK',date:'2026-11-28',status:'completed'}
+ ];
+ const result=vm.runInContext('fallbackCompanies(versions)',h.context);
+ assert.equal(result.length,2);assert.equal(result.find(c=>c.company_key==='AAPL').id,'latest');
+ h.context.archiveJob={...structuredClone(fixture),id:'old'};
+ vm.runInContext('companyRecords=fallbackCompanies(versions);job=archiveJob;renderHistory();tab=1;draw()',h.context);
+ assert.equal((h.nodes.get('#history').innerHTML.match(/class="history-row"/g)||[]).length,2);
+ assert(h.nodes.get('#content').innerHTML.includes('返回最新研究'));
+}
