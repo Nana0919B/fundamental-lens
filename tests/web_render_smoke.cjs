@@ -263,3 +263,12 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  html=vm.runInContext('getValuationPanel().datedComparison(comparisonStudies)',h.context);
  assert(!html.includes('120.00')&&!html.includes('999.00'));
 }
+
+// Historical evidence dates remain visible independently of saved valuation results.
+{
+ const h=harness();h.context.auditJob={...structuredClone(fixture),date:'2025-10-15'};
+ h.context.auditJob.research_snapshot.point_in_time={version:'company-pit-1.1',quote:{date:'2025-10-14'}};
+ h.context.auditJob.research_snapshot.company={filings:{documents:[{form:'10-Q',filed:'2025-08-01',period:'2025-06-30'}]}};
+ const html=vm.runInContext('job=auditJob;getValuationPanel().dateChooser(null)',h.context);
+ assert(html.includes('历史数据核验')&&html.includes('2025-10-15')&&html.includes('2025-10-14')&&html.includes('2025-08-01'));
+}

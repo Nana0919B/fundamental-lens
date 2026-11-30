@@ -57,6 +57,8 @@ def test_snapshot_boundary_and_integrity():
     docs = [{'filed': '2020-02-01', 'period': '2019-12-31'}]
     snapshot = {'as_of_date': '2020-03-20', 'company': {'symbol': 'TEST', 'filings': {'documents': docs}},
                 'point_in_time': {'version': pit.VERSION, 'evidence_digest': pit.digest(docs), 'facts': []}}
+    from tradingagents.dataflows.point_in_time import snapshot_digest
+    snapshot['point_in_time']['snapshot_digest'] = snapshot_digest(snapshot)
     assert pit.validate_snapshot(snapshot, 'TEST', '2020-03-20')
     broken = deepcopy(snapshot)
     broken['company']['filings']['documents'][0]['filed'] = '2021-01-01'
@@ -91,3 +93,38 @@ def test_historical_memory_is_neither_read_nor_settled():
     graph._log_state = lambda *args: None
     # No memory_log attribute: this fails if any decision/lesson is stored.
     graph.record_decision('TEST', '2020-03-20', {'final_trade_decision': 'Hold'})
+
+
+@pytest.mark.parametrize('kind', ['filed', 'period', 'fact', 'quote', 'table', 'tampered', 'legacy'])
+def test_october_cutoff_blocks_later_evidence_and_corrupt_cache(kind):
+    from tradingagents.dataflows.point_in_time import snapshot_digest
+    docs = [{'filed': '2025-08-01', 'period': '2025-06-30'}]
+    snapshot = {'as_of_date': '2025-10-15', 'company': {'symbol': 'TEST', 'filings': {'documents': docs}},
+                'point_in_time': {'version': pit.VERSION, 'evidence_digest': pit.digest(docs), 'facts': [],
+                                  'quote': {'date': '2025-10-15', 'price': 100}}}
+    snapshot['point_in_time']['snapshot_digest'] = snapshot_digest(snapshot)
+    assert pit.validate_snapshot(snapshot, 'TEST', '2025-10-15')
+    if kind == 'filed':
+        docs[0]['filed'] = '2025-10-15'  # Same day is also excluded.
+    elif kind == 'period':
+        docs[0]['period'] = '2026-06-30'
+    elif kind == 'fact':
+        snapshot['point_in_time']['facts'] = [{'filed': '2026-01-01', 'end': '2025-09-30'}]
+    elif kind == 'quote':
+        snapshot['point_in_time']['quote']['date'] = '2026-11-30'
+    elif kind == 'table':
+        snapshot['company']['statements'] = {'annual': {'income': {'periods': ['2026-06-30']}}}
+    elif kind == 'legacy':
+        snapshot['point_in_time']['version'] = 'company-pit-1.0'
+    else:
+        snapshot['company']['profile'] = {'currentPrice': 999}  # Today's profile injected into cache.
+    snapshot['point_in_time']['evidence_digest'] = pit.digest(docs)
+    if kind != 'tampered':
+        snapshot['point_in_time']['snapshot_digest'] = snapshot_digest(snapshot)
+    with pytest.raises(ValueError):
+        pit.validate_snapshot(snapshot, 'TEST', '2025-10-15')
+
+
+def test_historical_peers_are_rejected_without_live_fetch():
+    with pytest.raises(ValueError, match='历史同行'):
+        server.queue_research('MSFT', ['AAPL'], '2025-10-15')

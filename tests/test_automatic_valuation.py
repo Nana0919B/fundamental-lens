@@ -476,7 +476,7 @@ def test_archived_evidence_rejects_tampering(sample, tmp_path):
     job, _, _, _ = sample
     origin = tmp_path / "old"
     raw = b'<html><body>Evidence without invented amounts</body></html>'
-    doc = {"id": "S1", "filed": "2026-10-20", "text": av.normalize(BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)), "sha256": hashlib.sha256(raw).hexdigest()}
+    doc = {"id": "S1", "filed": "2026-10-20", "period": "2026-09-30", "text": av.normalize(BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)), "sha256": hashlib.sha256(raw).hexdigest()}
     av.save(origin / "result.json", {"binding": av.binding(job), "status": "needs_review"})
     av.save(origin / "S1.json", doc)
     (origin / "S1.html").write_bytes(raw)
@@ -666,3 +666,12 @@ def test_fact_repair_requires_source_validation_and_new_independent_review(sampl
         for key, value in fields.items():
             assert result['plan']['scenarios'][scenario][key] == value
     assert (tmp_path / 'evidence-repair-review.json').exists()
+
+
+def test_historical_generation_checks_snapshot_before_network_or_model(sample, monkeypatch, tmp_path):
+    job, _, _, _ = sample
+    job['research_snapshot']['point_in_time'] = {'version': 'company-pit-1.0'}
+    monkeypatch.setattr(av, 'collect', lambda *_: pytest.fail('Must not fetch current evidence'))
+    monkeypatch.setattr(av, 'saved_evidence', lambda *_: pytest.fail('Must not reuse unchecked cache'))
+    with pytest.raises(ValueError, match='历史'):
+        av.generate(job, tmp_path)

@@ -6,10 +6,9 @@ existed on the observation date. No contemporary profile, peers or news enter.
 from copy import deepcopy
 from datetime import date, datetime, timedelta
 
-from tradingagents.dataflows.point_in_time import validate_snapshot
+from tradingagents.dataflows.point_in_time import VERSION, snapshot_digest, validate_snapshot
 from tradingagents.web.automatic_valuation import collect, digest, excerpts, save
 
-VERSION = 'company-pit-1.0'
 NOTICE = ('历史重建研究：今天按观察日前已公开文件生成，非当年留存预测。'
           '不使用事后新闻、今日公司资料或研究记忆；模型自身知识的事后偏差无法完全排除。'
           '财报披露次日起使用；参考价为观察日收盘价，不能用于当日收盘前成交。')
@@ -127,6 +126,7 @@ def build_snapshot(job, folder):
                     'quote': quote, 'notice': NOTICE}}
     from tradingagents.dataflows.research_analytics import enrich_snapshot
     enrich_snapshot(snapshot)
+    snapshot['point_in_time']['snapshot_digest'] = snapshot_digest(snapshot)
     validate_snapshot(snapshot, job['ticker'], job['date'])
     save(folder / 'snapshot.json', snapshot)
     return snapshot

@@ -165,3 +165,27 @@ def test_http_persistence_and_invalid_payload(monkeypatch, tmp_path):
     assert json.loads((tmp_path / "test.json").read_text())["valuation"]["id"] == result["id"]
     assert len(list((tmp_path / "valuations" / "test").glob("*.json"))) == 1
     assert post([])[0] == 400
+
+
+def test_historical_recalculation_validates_snapshot_and_locks_facts():
+    from tradingagents.dataflows.point_in_time import VERSION, digest, snapshot_digest
+    job = fixture_job()
+    job.update(ticker='TEST', date='2025-10-15')
+    snapshot = job['research_snapshot']
+    docs = [{'filed': '2025-08-01', 'period': '2025-06-30'}]
+    snapshot.update(as_of_date=job['date'], point_in_time={'version': VERSION,
+                    'facts': [], 'evidence_digest': digest(docs)})
+    snapshot['company']['symbol'] = job['ticker']
+    snapshot['company']['filings'] = {'documents': docs}
+    snapshot['company']['statements']['annual']['income']['periods'] = ['2024-12-31']
+    snapshot['point_in_time']['snapshot_digest'] = snapshot_digest(snapshot)
+    payload = prepare(job)['inputs']
+    payload.update(other_claims=0, rationale='只使用截止日前资料，未来经营预测为假设。')
+    assert calculate(job, payload)['inputs']['market_price'] == 12.5
+    changed = deepcopy(payload)
+    changed['market_price'] = 999
+    with pytest.raises(ValueError, match='历史事实'):
+        calculate(job, changed)
+    snapshot['company']['profile']['currentPrice'] = 999
+    with pytest.raises(ValueError, match='历史快照'):
+        calculate(job, payload)

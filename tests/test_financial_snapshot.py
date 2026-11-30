@@ -159,7 +159,7 @@ def test_company_and_peer_fetch_each_provider_field_once(monkeypatch):
     calls = []
 
     class Ticker:
-        def __init__(self, ticker):
+        def __init__(self, ticker, **kwargs):
             self.ticker = ticker
             calls.append((ticker, "create"))
 
@@ -311,6 +311,8 @@ def test_historical_company_graph_uses_same_analysts_without_live_tools(monkeypa
     snapshot['company']['filings'] = {'documents': docs}
     snapshot['peers'] = []
     snapshot['point_in_time'] = {'version': VERSION, 'evidence_digest': digest(docs), 'notice': NOTICE, 'facts': []}
+    from tradingagents.dataflows.point_in_time import snapshot_digest
+    snapshot['point_in_time']['snapshot_digest'] = snapshot_digest(snapshot)
     monkeypatch.setattr(trading_graph, 'is_historical', lambda d: True)
     graph, seen = make_graph(monkeypatch, tmp_path, snapshot,
                             selected=['fundamentals', 'operating', 'metrics', 'news'],

@@ -31,10 +31,16 @@ function valuationDateSummary(result){
   const c=valuationComparisonContext(result,job),requested=new URLSearchParams(globalThis.location?.search||'').get('valuation_requested_date');
   return `<div class="valuation-comparison"><div><span>${escape(job.ticker)} · ${escape(c.date||job.date)}</span><h3>每股内在价值</h3></div><div class="valuation-reference"><span>当时参考股价 · ${escape(c.quoteDate?String(c.quoteDate).slice(0,10):'日期未记录')}</span><strong>${fixed(c.price,2)} <small>${escape(result.currency||job.valuation_setup.currency)}</small></strong></div></div><p class="note">${requested&&requested!==c.date?'所选 '+escape(requested)+' 为非交易日或无报价日，采用 '+escape(c.date)+'。 ':''}财务基准 ${escape(c.financialDate||'见来源')}${c.filed?' · 披露于 '+escape(c.filed):''} · ${c.historical?'仅用当时公开资料':'归档估值，非实时价格'}</p>`;
 }
+function historicalDataAudit(){
+  const snapshot=job.research_snapshot,guard=snapshot?.point_in_time;
+  if(!guard)return '';
+  const docs=snapshot.company?.filings?.documents||[],latest=docs.map(d=>d.filed).sort().at(-1);
+  return `<details class="card"><summary>历史数据核验 · 截止 ${escape(job.date)}</summary><p>财报披露次日起可用；参考价采用观察日或此前最近交易日收盘价。</p>${table(['数据截止日','实际报价日','最新可用披露日','快照校验版本'],[[job.date,guard.quote?.date||'未提供',latest||'未提供',guard.version]])}<p class="note">历史流程不读取今日公司概览、后来新闻、当前市场环境或今日研究记忆。未来预测为基于当时证据的假设；模型自身的事后知识偏差无法完全排除。</p>${table(['原始披露','报告期','披露日期'],docs.map(d=>[d.form||'财报',d.period,d.filed]))}</details>`;
+}
 function valuationDateChooser(result){
   const c=valuationComparisonContext(result,job);
   const tickers=[...new Set([job.ticker,'META','AMZN','AAPL','MSFT','NVDA','BA','0700.HK','0941.HK','0291.HK','0883.HK','2899.HK','0669.HK','0002.HK','1211.HK','1177.HK','1308.HK'])];
-  return `<section class="card valuation-date-bar"><form id="valuation-date-form"><label class="valuation-field">股票<select id="valuation-date-ticker">${tickers.map(t=>`<option ${t===job.ticker?'selected':''}>${escape(t)}</option>`).join('')}</select></label><label class="valuation-field">观察日期<input id="valuation-date-day" type="date" required min="2013-02-05" value="${escape(c.date||job.date)}"></label><button class="button" type="submit">更新估值</button><p role="status" id="valuation-date-status" aria-live="polite"></p></form><button class="button" type="button" id="valuation-date-compare">多日期对比</button><p class="note">在本页查看所选日期的估值与股价。切换日期将运行公司研究与自动估值，仅用观察日前披露；已有同日研究可复用。</p></section>`;
+  return historicalDataAudit()+`<section class="card valuation-date-bar"><form id="valuation-date-form"><label class="valuation-field">股票<select id="valuation-date-ticker">${tickers.map(t=>`<option ${t===job.ticker?'selected':''}>${escape(t)}</option>`).join('')}</select></label><label class="valuation-field">观察日期<input id="valuation-date-day" type="date" required min="2013-02-05" value="${escape(c.date||job.date)}"></label><button class="button" type="submit">更新估值</button><p role="status" id="valuation-date-status" aria-live="polite"></p></form><button class="button" type="button" id="valuation-date-compare">多日期对比</button><p class="note">在本页查看所选日期的估值与股价。切换日期将运行公司研究与自动估值，仅用观察日前披露；已有同日研究可复用。</p></section>`;
 }
 function canonicalValue(value){
   if(Array.isArray(value))return value.map(canonicalValue);
@@ -95,7 +101,7 @@ function valuationInput(label,path,value,scale=1){
   const fact=['revenue','cash','debt','shares','market_price','forecast_start','non_operating_assets',...(auto?['other_claims','dilution']:[])].includes(path);
   const shown=value==null?'':Number((value/scale).toFixed(scale===.01?2:scale===1e6?3:4));
   const missing=path==='other_claims'&&value==null;
-  return `<label class="valuation-field ${missing?'valuation-missing':''}"><span>${escape(label)}</span><input type="number" step="any" ${fact&&(job?.historical_context||(job?.valuation||job?.valuation_setup?.saved)?.inputs?.method!=='company_fcf_bridge')?'readonly data-v-fact="true"':''} ${missing?'required placeholder="待核实，不能自动填 0"':''} data-v-path="${escape(path)}" data-v-scale="${scale}" value="${escape(shown)}">${missing?'<small>核实优先股、少数股东等后填写；确认无此项才填 0。</small>':''}</label>`;
+  return `<label class="valuation-field ${missing?'valuation-missing':''}"><span>${escape(label)}</span><input type="number" step="any" ${fact&&(job?.research_snapshot?.point_in_time||job?.historical_context||(job?.valuation||job?.valuation_setup?.saved)?.inputs?.method!=='company_fcf_bridge')?'readonly data-v-fact="true"':''} ${missing?'required placeholder="待核实，不能自动填 0"':''} data-v-path="${escape(path)}" data-v-scale="${scale}" value="${escape(shown)}">${missing?'<small>核实优先股、少数股东等后填写；确认无此项才填 0。</small>':''}</label>`;
 }
 function companyResearchView(p){
   const b=p.research_basis;

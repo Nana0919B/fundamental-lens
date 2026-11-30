@@ -39,6 +39,9 @@ def cell(company, kind, names):
 
 
 def prepare(job):
+    if (job.get('research_snapshot') or {}).get('point_in_time'):
+        from tradingagents.dataflows.point_in_time import validate_snapshot
+        validate_snapshot(job['research_snapshot'], job['ticker'], job['date'])
     company = (job.get("research_snapshot") or {}).get("company") or job.get("data") or {}
     profile = company.get("profile", {})
     evidence = {
@@ -473,6 +476,11 @@ def calculate(job, payload):
             if p[field] != prepared["inputs"].get(field):
                 raise ValueError("公司核实方案与本研究不匹配，不可套用于其他公司或日期")
     historical_context = deepcopy(job.get("historical_context"))
+    if (job.get('research_snapshot') or {}).get('point_in_time'):
+        for field in ('method', 'revenue', 'cash', 'debt', 'shares', 'market_price', 'forecast_start',
+                      'valuation_date', 'market_price_date', 'balance_date', 'non_operating_assets'):
+            if p.get(field) != prepared['inputs'].get(field):
+                raise ValueError('历史事实输入不可改写：' + field)
     if historical_context:
         for key in ("revenue", "cash", "debt", "shares", "market_price", "forecast_start"):
             if p.get(key) != prepared["inputs"].get(key):

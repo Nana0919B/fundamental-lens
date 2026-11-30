@@ -730,7 +730,7 @@ def saved_evidence(job, folder):
                 element.decompose()
             if normalize(soup.get_text(" ", strip=True)) != doc["text"]:
                 raise ValueError("已保存披露文本与原文不一致")
-            if doc["filed"] > job["date"]:
+            if doc["filed"] >= job["date"] or not doc.get('period') or doc['period'] > job['date']:
                 raise ValueError("已保存披露晚于观察日")
             documents.append(doc)
         quote = json.loads((origin / "quote.json").read_text())
@@ -762,6 +762,9 @@ def generate(job, folder, progress=lambda text: None, *, llm=None):
         }
     progress("正在获取截止日前原始财报及附注")
     historical = (job.get("research_snapshot") or {}).get("point_in_time")
+    if historical:
+        from tradingagents.dataflows.point_in_time import validate_snapshot
+        validate_snapshot(job['research_snapshot'], job['ticker'], job['date'])
     archived = saved_evidence(job, folder) if not historical else None
     if archived:
         documents, failures, quote = archived

@@ -202,6 +202,8 @@ def queue_research(ticker, peers, day):
     except (ValueError, TypeError):
         raise ValueError("请选择不晚于今天的有效日期") from None
     historical = day < today()
+    if historical and peers:
+        raise ValueError('历史同行原始披露快照尚未接入，不能使用今日同行数据；请选择今日发起比较分析')
     if historical and ticker.endswith((".HK", ".SS", ".SZ")):
         raise ValueError("该市场完整历史原始披露尚未接入，暂不能生成同流程的历史公司估值；不会回退行业默认参数")
     with LOCK:
@@ -211,6 +213,12 @@ def queue_research(ticker, peers, day):
                         and previous.get("research_pipeline") == VERSION
                         and previous.get("library_state", "active") == "active"
                         and previous.get("status") in ("queued", "running", "completed")):
+                    if previous.get('status') == 'completed':
+                        from tradingagents.dataflows.point_in_time import validate_snapshot
+                        try:
+                            validate_snapshot(previous.get('research_snapshot') or {}, ticker, day)
+                        except (ValueError, KeyError, TypeError):
+                            continue
                     return {"id": previous["id"], "status": previous["status"], "reused": True}
         if sum(j["status"] in ("running", "queued") for j in JOBS.values()) >= 3:
             raise ValueError("已有 3 个任务，请等待完成")

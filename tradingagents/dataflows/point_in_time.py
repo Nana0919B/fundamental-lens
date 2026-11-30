@@ -1,8 +1,10 @@
 """Validate frozen historical research without importing web or valuation code."""
 import hashlib
 import json
+import math
+from datetime import date
 
-VERSION = "company-pit-1.0"
+VERSION = "company-pit-1.1"
 
 
 def digest(value):
@@ -10,6 +12,8 @@ def digest(value):
 
 
 def validate_snapshot(snapshot, ticker, day):
+    if date.fromisoformat(day).isoformat() != day:
+        raise ValueError('历史观察日期无效')
     guard = snapshot.get('point_in_time') or {}
     documents = snapshot.get('company', {}).get('filings', {}).get('documents', [])
     if (guard.get('version') != VERSION or snapshot.get('as_of_date') != day
@@ -20,7 +24,8 @@ def validate_snapshot(snapshot, ticker, day):
         if not doc.get('filed') or doc['filed'] >= day or not doc.get('period') or doc['period'] > day:
             raise ValueError('历史研究包含尚未公开的原文')
     quote = guard.get('quote')
-    if quote and (quote['date'] > day or quote['price'] <= 0):
+    if quote and (quote['date'] > day or isinstance(quote['price'], bool)
+                  or not math.isfinite(quote['price']) or quote['price'] <= 0):
         raise ValueError('历史参考股价日期或数值无效')
     for tables in snapshot.get('company', {}).get('statements', {}).values():
         for table in tables.values():
@@ -29,4 +34,13 @@ def validate_snapshot(snapshot, ticker, day):
     for fact in guard.get('facts', []):
         if fact['filed'] >= day or fact['end'] > day:
             raise ValueError('历史研究包含尚未公开的数值')
+    if guard.get('snapshot_digest') != snapshot_digest(snapshot):
+        raise ValueError('历史快照未完整校验或已改变，请重新建立该日期研究')
     return True
+
+
+def snapshot_digest(snapshot):
+    from copy import deepcopy
+    payload = deepcopy(snapshot)
+    payload.get('point_in_time', {}).pop('snapshot_digest', None)
+    return digest(payload)
