@@ -560,4 +560,9 @@ footer { padding-top: 15px; display: flex; justify-content: space-between; gap: 
 .company-filter { width: calc(100% - 32px); margin: 0 16px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); font: 12px var(--sans); }
 .history-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .version-notice { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.business-outlook { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.business-outlook section { min-width: 0; font-size: 13px; line-height: 1.9; overflow-wrap: anywhere; }
+.business-outlook h4 { margin: 0 0 12px; }
+.business-outlook ul { padding-left: 20px; }
+@media (max-width: 900px) { .business-outlook { grid-template-columns: 1fr; } }
 .history-text small:last-child { white-space: normal; font-size: 10px; line-height: 1.6; }

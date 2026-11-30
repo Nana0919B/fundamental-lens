@@ -118,3 +118,19 @@ def test_report_links_only_existing_evidence_ids():
     )["metrics_report"]
     assert "[profile.returnOnEquity](#evidence-profile.returnOnEquity)" in result
     assert "invented.id" not in result
+
+
+def test_operating_profit_sources_and_outlook_preserve_evidence_and_conditions():
+    from tradingagents.agents.analysts.financial_specialists import (
+        OperatingReport,
+        render_specialist,
+    )
+    item = {'conclusion': '订阅续费是盈利驱动', 'evidence': '年度收入 USD 100；原始年报',
+            'evidence_refs': ['income.revenue'], 'basis': 'analyst_judgment', 'horizon': '未来两年',
+            'conditions': '续费率稳定；观察毛利率和现金流，缺少分部数据'}
+    report = OperatingReport(conclusion='结论', findings=[], change_explanations=[], risks=[], limitations=[],
+                             follow_up_questions=[], profit_sources=[{**item, 'basis': 'insufficient_evidence'}],
+                             business_outlook=[item])
+    text = render_specialist(report)
+    for value in ('## 盈利来源', '## 未来业务与盈利判断', '分析判断', '资料不足', '未来两年', '续费率', 'USD 100'):
+        assert value in text

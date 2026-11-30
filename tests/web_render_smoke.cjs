@@ -264,15 +264,6 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  assert(!html.includes('120.00')&&!html.includes('999.00'));
 }
 
-// Historical evidence dates remain visible independently of saved valuation results.
-{
- const h=harness();h.context.auditJob={...structuredClone(fixture),date:'2025-10-15'};
- h.context.auditJob.research_snapshot.point_in_time={version:'company-pit-1.1',quote:{date:'2025-10-14'}};
- h.context.auditJob.research_snapshot.company={filings:{documents:[{form:'10-Q',filed:'2025-08-01',period:'2025-06-30'}]}};
- const html=vm.runInContext('job=auditJob;getValuationPanel().dateChooser(null)',h.context);
- assert(html.includes('历史数据核验')&&html.includes('2025-10-15')&&html.includes('2025-10-14')&&html.includes('2025-08-01'));
-}
-
 // Company navigation groups versions and opens the latest observation, not the newest backfill.
 {
  const h=harness();h.context.versions=[
@@ -290,6 +281,15 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  assert(h.nodes.get('#content').innerHTML.includes('返回最新研究'));
 }
 
+// Operating business sections stay separate from risk commentary.
+{
+ const h=harness();h.context.archiveJob=structuredClone(fixture);
+ vm.runInContext('job=archiveJob',h.context);
+ h.context.archiveJob.report_html.operating_report='<h2>盈利来源</h2><p>已披露事实：订阅收入</p><h2>未来业务与盈利判断</h2><p>分析判断：关注续费率</p><h2>风险提示</h2><p>成本风险</p>';
+ const business=vm.runInContext('operatingBusinessView()',h.context);
+ assert(business.includes('订阅收入')&&business.includes('关注续费率'));
+ assert(!business.includes('成本风险'));
+}
 
 // Comparison controls are available with and without existing peers.
 {
@@ -299,4 +299,13 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  vm.runInContext('openComparison()',h.context);
  assert.equal(h.nodes.get('#comparison-ticker').value,'AAPL');
  assert.equal(h.nodes.get('#comparison-dialog').open,true);
+}
+
+// Historical evidence dates remain visible independently of saved valuation results.
+{
+ const h=harness();h.context.auditJob={...structuredClone(fixture),date:'2025-10-15'};
+ h.context.auditJob.research_snapshot.point_in_time={version:'company-pit-1.1',quote:{date:'2025-10-14'}};
+ h.context.auditJob.research_snapshot.company={filings:{documents:[{form:'10-Q',filed:'2025-08-01',period:'2025-06-30'}]}};
+ const html=vm.runInContext('job=auditJob;getValuationPanel().dateChooser(null)',h.context);
+ assert(html.includes('历史数据核验')&&html.includes('2025-10-15')&&html.includes('2025-10-14')&&html.includes('2025-08-01'));
 }

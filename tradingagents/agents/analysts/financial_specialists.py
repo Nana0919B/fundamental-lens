@@ -40,6 +40,17 @@ class FinancialSpecialistReport(BaseModel):
     follow_up_questions: list[str]
 
 
+class BusinessAssessment(EvidenceFinding):
+    basis: Literal['disclosed_fact', 'analyst_judgment', 'insufficient_evidence']
+    horizon: str = Field(description='Reporting period for facts, or explicit forecast horizon for judgments.')
+    conditions: str = Field(description='Conditions, risks and measurable indicators that would confirm or disprove the judgment.')
+
+
+class OperatingReport(FinancialSpecialistReport):
+    profit_sources: list[BusinessAssessment] = Field(default_factory=list, description='How the company earns money: products, customers, pricing, profit and cash drivers. State missing segment evidence; never invent proportions.')
+    business_outlook: list[BusinessAssessment] = Field(default_factory=list, description='Forward business and earnings judgments, horizon, evidence, conditions and verification metrics. Forecasts are not disclosed facts.')
+
+
 COMMON = """Use only the supplied frozen financial snapshot. No external tools or additional data retrieval.
 Write an independent concise analysis, not a list of data and not a Buy/Sell recommendation. Limit to six findings, four explanations, four risks and four follow-up questions; do not repeat the entire dataset.
 Separate observed facts, financial relationships and unverified causal hypotheses. A change in two numbers
@@ -65,7 +76,12 @@ FOCUS = {
         "Focus on revenue and earnings trajectories, gross/operating/net profitability, cost and expense "
         "relationships, cash conversion, working capital and capital expenditure when supported. "
         "Identify growth quality, sustainability and business risks. Explicitly state when segment, product, "
-        "region, price/volume or business KPI disclosures are unavailable; never invent their contributions.",
+        "region, price/volume or business KPI disclosures are unavailable; never invent their contributions. "
+        "Also provide sections 盈利来源 and 未来业务与盈利判断, including on free-text fallback. "
+        "Explain products, customers, charging model and profit/cash drivers only from supplied evidence. "
+        "Classify each item as disclosed fact, analyst judgment, or insufficient evidence; include period/forecast "
+        "horizon, source, conditions and measurable validation indicators. If disclosures are missing, say so. "
+        "Future judgments must use only facts available by the snapshot cutoff, never later model knowledge.",
     ),
     "metrics": (
         "Financial Metrics Analyst",
@@ -93,6 +109,15 @@ def render_specialist(report):
         parts.append(
             f"- **{labels[item.basis]}**：{item.explanation}\n  - 依据：{item.evidence}\n  - 验证方式：{item.verification}"
         )
+    for field, heading in [('profit_sources', '盈利来源'), ('business_outlook', '未来业务与盈利判断')]:
+        if hasattr(report, field):
+            parts.append('## ' + heading)
+            entries = getattr(report, field)
+            if not entries:
+                parts.append('证据不足：未取得可核实的业务拆分或未来盈利判断，请核查原始披露。')
+            for item in entries:
+                basis = {'disclosed_fact': '已披露事实', 'analyst_judgment': '分析判断', 'insufficient_evidence': '资料不足'}[item.basis]
+                parts.append(f'- **{basis}**：{item.conclusion}\n  - 期间 / 预测期限：{item.horizon}\n  - 依据：{item.evidence}\n  - 成立条件与验证指标：{item.conditions}')
     parts.append("## 风险提示")
     for item in report.risks:
         parts.append(f"- {item.conclusion}\n  - 依据：{item.evidence}")
@@ -109,7 +134,7 @@ def render_specialist(report):
 
 def create_financial_specialist(llm, focus):
     agent_name, report_key, instruction = FOCUS[focus]
-    structured = bind_structured(llm, FinancialSpecialistReport, agent_name)
+    structured = bind_structured(llm, OperatingReport if focus == 'operating' else FinancialSpecialistReport, agent_name)
 
     def node(state):
         snapshot = state.get("research_snapshot")
@@ -131,7 +156,8 @@ def create_financial_specialist(llm, focus):
         valid_ids = {item["id"] for item in snapshot.get("evidence", [])}
 
         def render_verified(report):
-            findings = [*report.findings, *report.risks, *report.change_explanations]
+            findings = [*report.findings, *report.risks, *report.change_explanations,
+                        *getattr(report, 'profit_sources', []), *getattr(report, 'business_outlook', [])]
             for finding in findings:
                 supplied = finding.evidence_refs
                 accepted = [ref for ref in supplied if ref in valid_ids]
@@ -151,7 +177,7 @@ def create_financial_specialist(llm, focus):
                     (
                         "human",
                         "Your previous answer contained no readable text. "
-                        "Return a concise plain-text report now, under the six requested headings. "
+                        "Return a concise plain-text report now, under all requested headings. "
                         "Do not call tools, return JSON or output only reasoning. If evidence is insufficient, say so.",
                     ),
                 ]
