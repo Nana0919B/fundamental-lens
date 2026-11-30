@@ -328,3 +328,12 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  vm.runInContext(`businessExpanded.add(job.id+':profit:0')`,h.context);
  assert(vm.runInContext('operatingBusinessView()',h.context).includes('data-business-detail="version-one:profit:0" open'));
 }
+
+// Company actions live in an auto-dismiss top-layer popover, with a recoverable delete action.
+{
+ const h=harness();h.context.row={...structuredClone(fixture),company_key:'AAPL',research_count:2,tasks:[]};
+ vm.runInContext('companyRecords=[row];renderHistory()',h.context);
+ const html=h.nodes.get('#history').innerHTML;
+ assert(html.includes('popover="auto"')&&html.includes('popovertarget="history-actions-version-one"'));
+ assert(html.includes('移入回收站')&&html.includes('可在回收站恢复')&&html.includes('data-company-history'));
+}

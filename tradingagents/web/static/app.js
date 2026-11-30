@@ -40,6 +40,8 @@ const iconPaths = {
   file:'M14 2H6v20h12V6l-4-4Zm0 0v5h5M8 12h8M8 16h8',
   clock:'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
   download:'M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5',
+  archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
   shield:'m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Zm-4 9 3 3 5-6'
 };
 function icon(name,size=17){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconPaths[name]||iconPaths.file}"/></svg>`;}
@@ -605,6 +607,7 @@ async function changeLibraryState(id,state){
     }
     await refresh();
     if($('#detail-dialog').open)await showLibrary(libraryScope);
+    toast(state==='trash'?'已移入回收站，可随时恢复。':state==='archived'?'此研究版本已归档，仍可在历史研究中查看。':'已恢复到公司资料库。');
   }catch(e){error(e.message);}
 }
 $('#show-library')?.addEventListener('click',()=>showLibrary());
@@ -633,11 +636,26 @@ async function showCompanyHistory(){
     $('#detail-content').innerHTML='<p class="note">所有研究按观察日期排列，原报告、快照及估值版本保留。</p><div class="library-list">'+data.jobs.map(j=>`<article class="library-row"><div><strong>${escape(j.date)}</strong><p>${escape(statusLabel(j.status))} · ${escape(j.company_name||j.ticker)}${j.library_state==='archived'?' · 已归档':''}</p></div><button class="button" data-library-open="${escape(j.id)}">查看研究</button></article>`).join('')+'</div>'+versionsPanel();
   }catch(e){if($('#detail-title').textContent===ticker+' · 历史研究')$('#detail-content').textContent=e.message;}
 }
+function closeHistoryActions(){
+  $('#history').querySelectorAll('.history-actions:popover-open').forEach(panel=>panel.hidePopover());
+}
 function renderHistory(){
   $('#history-count').textContent=String(companyRecords.length).padStart(2,'0');
   const rows=companyRecords.filter(j=>(j.ticker+' '+jobName(j)).toLocaleLowerCase().includes(companyFilter));
-  $('#history').innerHTML=rows.length?rows.map(j=>`<div class="history-row"><button data-id="${escape(j.id)}" class="history-item ${job&&normalizedCompany(job.ticker)===j.company_key?'selected':''}" aria-current="${job&&normalizedCompany(job.ticker)===j.company_key?'true':'false'}" title="${escape((jobName(j)||j.ticker)+' · '+j.date)}"><span class="history-monogram">${monogram(jobName(j)||j.ticker)}</span><span class="history-text"><strong>${escape(j.ticker)}</strong><small>${escape(jobName(j)||'公司研究')}</small><small>${escape(j.date)} · ${j.research_count} 份研究${j.tasks?.length?' · '+escape(statusLabel(j.tasks[0].status)):''}</small></span><span class="history-check">${j.status==='completed'?icon('check',14):icon('clock',14)}</span></button><details class="history-menu"><summary aria-label="整理 ${escape(j.ticker)}">⋯</summary><div><button data-company-history="${escape(j.id)}">历史研究</button><button data-library-action="archived" data-job-id="${escape(j.id)}">归档此版本</button><button data-library-action="trash" data-job-id="${escape(j.id)}">删除此版本</button></div></details></div>`).join(''):'<p class="history-empty">没有匹配的公司。</p>';
+  $('#history').innerHTML=rows.length?rows.map(j=>`<div class="history-row"><button data-id="${escape(j.id)}" class="history-item ${job&&normalizedCompany(job.ticker)===j.company_key?'selected':''}" aria-current="${job&&normalizedCompany(job.ticker)===j.company_key?'true':'false'}" title="${escape((jobName(j)||j.ticker)+' · '+j.date)}"><span class="history-monogram">${monogram(jobName(j)||j.ticker)}</span><span class="history-text"><strong>${escape(j.ticker)}</strong><small>${escape(jobName(j)||'公司研究')}</small><small>${escape(j.date)} · ${j.research_count} 份研究${j.tasks?.length?' · '+escape(statusLabel(j.tasks[0].status)):''}</small></span><span class="history-check">${j.status==='completed'?icon('check',14):icon('clock',14)}</span></button><div class="history-menu"><button type="button" class="history-trigger" popovertarget="history-actions-${escape(j.id)}" aria-label="整理 ${escape(j.ticker)}" aria-expanded="false">⋯</button><div class="history-actions" id="history-actions-${escape(j.id)}" popover="auto" role="group" aria-label="${escape(j.ticker)} 研究操作"><div class="history-action-heading"><strong>${escape(j.ticker)}</strong><span>研究日期 ${escape(j.date)}</span></div><button type="button" data-company-history="${escape(j.id)}" autofocus>${icon('clock',16)}<span>历史研究</span>${icon('arrow',14)}</button><button type="button" data-library-action="archived" data-job-id="${escape(j.id)}">${icon('archive',16)}<span>归档此版本</span></button><div class="history-action-divider"></div><button type="button" class="history-action-danger" data-library-action="trash" data-job-id="${escape(j.id)}">${icon('trash',16)}<span>移入回收站<small>可在回收站恢复</small></span></button></div></div></div>`).join(''):'<p class="history-empty">没有匹配的公司。</p>';
   $('#history').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>chooseStudy(b.dataset.id));
+  $('#history').querySelectorAll('.history-actions').forEach(panel=>{
+    const trigger=panel.parentElement.querySelector('.history-trigger');
+    panel.addEventListener('toggle',event=>{
+      trigger.setAttribute('aria-expanded',String(event.newState==='open'));
+      if(event.newState==='open'){
+        const r=trigger.getBoundingClientRect(),width=panel.offsetWidth,height=panel.offsetHeight;
+        panel.style.left=Math.max(12,Math.min(r.right+8,window.innerWidth-width-12))+'px';
+        panel.style.top=Math.max(12,Math.min(r.top,window.innerHeight-height-12))+'px';
+      }
+    });
+    panel.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>panel.hidePopover()));
+  });
 }
 function renderSearch(){
   const text=$('#search-input').value.trim().toLocaleLowerCase();
@@ -723,7 +741,8 @@ $('#toggle-sidebar').onclick=()=>setSidebar(!document.body.classList.contains('s
 $('#sidebar-shade').onclick=()=>setSidebar(false);
 $('#tab-next').onclick=()=>$('#tabs').scrollBy({left:185,behavior:'smooth'});
 $('#tabs').addEventListener('scroll',updateTabHint);
-window.addEventListener('resize',updateTabHint);
+window.addEventListener('resize',()=>{updateTabHint();closeHistoryActions();});
+$('#history').addEventListener('scroll',closeHistoryActions);
 $('#mobile-actions').onclick=()=>{
   const exportLink=job?.status==='completed'?`<a class="button" href="/api/jobs/${encodeURIComponent(job.id)}/export" target="_blank" rel="noopener">${icon('download',15)} 导出报告</a>`:'';
   showDetail('研究操作',`<div class="source-list">${exportLink}<button class="button" data-show-versions>查看研究归档</button><button class="button" data-show-sources>资料与来源</button></div>`);
@@ -753,7 +772,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openSearch();}
-  if(e.key==='Escape')setSidebar(false);
+  if(e.key==='Escape'){const panel=$('#history').querySelector('.history-actions:popover-open');if(panel){e.preventDefault();panel.hidePopover();panel.parentElement.querySelector('.history-trigger').focus();}else if(!document.activeElement?.closest('.history-trigger'))setSidebar(false);}
 });
 refresh();
 setInterval(()=>{if(jobs.some(j=>['running','queued'].includes(j.status)||['running','queued'].includes(j.automatic_valuation?.status))||job?.data_status==='loading'||['running','queued'].includes(job?.status)||['running','queued'].includes(job?.automatic_valuation?.status))refresh();},4000);
