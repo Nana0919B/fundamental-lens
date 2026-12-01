@@ -133,7 +133,7 @@ def submit_work(function, job_id):
         token = uuid.uuid4().hex
         JOBS[job_id]["work_token"] = token
         persist(JOBS[job_id])
-    executor = VALUATION_POOL if function is run_automatic_valuation else POOL
+    executor = VALUATION_POOL if function in (run_automatic_valuation, run_dated_valuation) else POOL
     return executor.submit(run_scheduled, function, job_id, token)
 
 
@@ -447,8 +447,37 @@ def run_automatic_valuation(job_id):
     return valuation_service().run(job_id)
 
 
+def run_dated_valuation(job_id):
+    try:
+        check_pause(job_id)
+        from tradingagents.web.dated_valuation import prepare
+        with LOCK:
+            job = deepcopy(JOBS[job_id])
+        update(job_id, automatic_valuation={'status': 'running', 'phase': '正在准备观察日前原始披露和估值资料'})
+        changes = prepare(job, STORE)
+        update(job_id, **changes)
+        check_pause(job_id)
+    except PauseRequested:
+        update(job_id, automatic_valuation={'status': 'paused', 'phase': '估值资料准备已暂停'})
+        return
+    except Exception as exc:
+        log.exception('Dated valuation preparation failed for %s', job_id)
+        message = str(exc) if isinstance(exc, ValueError) else '观察日估值资料准备失败，请检查来源后重试'
+        update(job_id, automatic_valuation={'status': 'failed', 'gaps': [message]})
+        return
+    return run_automatic_valuation(job_id)
+
+
 def queue_automatic_valuation(job_id):
-    return valuation_service().queue(job_id, lambda jid: submit_work(run_automatic_valuation, jid))
+    function = run_dated_valuation if JOBS.get(job_id, {}).get('record_type') == 'valuation_only' else run_automatic_valuation
+    return valuation_service().queue(job_id, lambda jid: submit_work(function, jid))
+
+
+def queue_dated_valuation(source_id, ticker, day):
+    from tradingagents.web.dated_valuation import queue
+    return queue(source_id, ticker, day, jobs=JOBS, lock=LOCK, persist=persist,
+                 submit=lambda jid: submit_work(run_dated_valuation, jid),
+                 queue_existing=queue_automatic_valuation, today=today())
 
 
 def retry_job(job_id):
@@ -657,14 +686,14 @@ class Handler(BaseHTTPRequestHandler):
                     "companies": company_records,
                 }
             )
-        if path.startswith('/api/companies/') and path.endswith('/history'):
+        if path.startswith('/api/companies/') and path.rsplit('/', 1)[-1] in ('history', 'valuations'):
             from urllib.parse import unquote
 
             from tradingagents.web.company_library import history
             try:
                 ticker = symbol(unquote(path.split('/')[-2]))
                 with LOCK:
-                    records = history(list(JOBS.values()), ticker)
+                    records = history(list(JOBS.values()), ticker, include_valuations=path.endswith('/valuations'))
                 return self.send({'jobs': records})
             except ValueError as exc:
                 return self.send({'error': str(exc)}, 400)
@@ -793,6 +822,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"id": result["id"], "status": result["status"]}, 202)
             except ValueError as exc:
                 return self.send({"error": str(exc)}, 400)
+        if self.path.startswith('/api/jobs/') and self.path.endswith('/dated-valuation'):
+            try:
+                length = int(self.headers.get('Content-Length', 0))
+                if not self.headers.get('Content-Type', '').startswith('application/json') or not 0 < length <= 4096:
+                    raise ValueError('请求必须为有效 JSON')
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError('估值参数必须为对象')
+                result = queue_dated_valuation(self.path.split('/')[-2], symbol(payload.get('ticker')), payload.get('date'))
+                return self.send(result, 202)
+            except (ValueError, TypeError) as exc:
+                return self.send({'error': str(exc)}, 400)
         if self.path.startswith("/api/jobs/") and self.path.endswith("/automatic-valuation"):
             try:
                 return self.send(queue_automatic_valuation(self.path.split("/")[-2]), 202)

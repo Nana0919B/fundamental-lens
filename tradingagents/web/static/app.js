@@ -527,7 +527,7 @@ function draw(){
   $('#archive-date').textContent='研究日期 '+job.date.replaceAll('-','.');
   $('#archive-price').textContent=p.currentPrice==null?'':'归档价格 '+fixed(p.currentPrice,2)+' '+(p.currency||'');
   $('#research-status').className='status-tag '+job.status;
-  $('#research-status').innerHTML=`<span class="status-dot"></span>${escape(statusLabel(job.status))}`;
+  $('#research-status').innerHTML=`<span class="status-dot"></span>${escape(job.record_type==='valuation_only'?'独立估值记录':statusLabel(job.status))}`;
   $('#progress').hidden=job.status==='completed';$('#progress').classList.toggle('failed',job.status==='failed');
   $('#progress').textContent=((tab===8&&job.status==='completed'&&job.automatic_valuation?.phase?job.automatic_valuation.phase:job.phase)||'')+(job.error?' · '+job.error:'');
   $('#export-report').href='/api/jobs/'+encodeURIComponent(job.id)+'/export';
@@ -560,7 +560,7 @@ function draw(){
   if(job.status==='failed')html=`<div class="card"><p class="note">研究未完成，已完成的分析保留在各栏目中。</p><button class="button" id="retry-research" type="button">重试这份研究（复用财务数据）</button></div>`+html;
   const openDetails=[...$('#content').querySelectorAll('details[open]')].map(d=>d.querySelector('summary')?.textContent);
   const company=companyFor(job.ticker);
-  const versionNotice=company&&company.id!==job.id?`<div class="notice version-notice">历史版本 · ${escape(job.date)}<button class="button" data-return-latest="${escape(company.id)}">返回最新研究 · ${escape(company.date)}</button></div>`:'';
+  const versionNotice=job.record_type==='valuation_only'?`<div class="notice version-notice">独立估值记录 · ${escape(job.date)} · 未重新生成公司研究报告<button class="button" data-return-latest="${escape(job.source_job_id)}">返回来源研究</button></div>`:company&&company.id!==job.id?`<div class="notice version-notice">历史版本 · ${escape(job.date)}<button class="button" data-return-latest="${escape(company.id)}">返回最新研究 · ${escape(company.date)}</button></div>`:'';
   $('#content').innerHTML=versionNotice+html+evidencePanel()+(tab===3?filingPanel():'')+source();
   $('#content').querySelectorAll('details').forEach(d=>{if(!d.dataset.businessDetail&&openDetails.includes(d.querySelector('summary')?.textContent))d.open=true;});
   bindContent();if(tab===8){try{getValuationPanel().bind();}catch(err){console.error('Valuation controls failed',err);}}requestAnimationFrame(updateTabHint);

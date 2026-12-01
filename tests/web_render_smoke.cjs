@@ -213,7 +213,7 @@ autoContext.autoStudy={...fixture,automatic_valuation:{status:'running',phase:'�
 assert(!vm.runInContext('job=autoStudy;valuationView()',autoContext).includes('id="valuation-form"')); // unresolved evidence cannot become an editable default DCF
 assert(vm.runInContext('getValuationPanel().status()',autoContext).includes('正在处理'));
 autoContext.autoResult={inputs:{automatic_research:{},scenarios:{base:{growth:[.1]},bull:{growth:[.2]}}},policy_audit:{}};
-assert(vm.runInContext('getValuationPanel().dateChooser(autoResult)',autoContext).includes('新日期将发起公司研究与自动估值'));
+assert(vm.runInContext('getValuationPanel().dateChooser(autoResult)',autoContext).includes('仅更新估值，不重跑公司研究报告'));
 assert.strictEqual(vm.runInContext("job={ticker:'MSFT'};getValuationPanel().explanation(autoResult)",autoContext),'');
 autoContext.contingentResult={currency:'USD',inputs:{automatic_research:{contingent_claims:[{label:'Guarantee <test>',maximum_exposure:200,trigger:'Conditional default',treatment:'Incremental net loss only',basis:'Not probability',source_id:'S1',quote:'Original evidence <script>',stress:[{loss_fraction:.25,per_share_reduction:5}]}]}},scenarios:{bear:{price:70},base:{price:100},bull:{price:140}}};
 const contingentBefore=JSON.stringify(autoContext.contingentResult);
@@ -344,9 +344,21 @@ assert.notEqual(vm.runInContext('document.querySelector("#progress").textContent
  vm.runInContext('job=study;companyRecords=[{ticker:"AAPL",company_name:"Apple"},{ticker:"MSFT",company_name:"Microsoft"}]',h.context);
  const html=vm.runInContext('getValuationPanel().dateChooser(null)',h.context);
  assert(html.includes('list="valuation-stock-options"')&&html.includes('value="MSFT"'));
- assert(html.includes('id="valuation-date-submit"')&&html.includes('产生模型调用'));
+ assert(html.includes('id="valuation-date-submit"')&&html.includes('运行估值模型'));
  h.context.pendingDates=[{id:'pending',date:'2025-10-15',status:'failed',automatic_valuation:{status:'needs_review'}}];
  const compared=vm.runInContext('getValuationPanel().datedComparison(pendingDates)',h.context);
  assert(compared.includes('只有一个观察日期')&&compared.includes('需要复核'));
  assert(compared.includes('valuation-date-cards')&&compared.includes('对比基准情景经营假设'));
+}
+
+// Valuation-only records are never presented as a completed company research report.
+{
+ const h=harness();h.context.onlyValue={...structuredClone(fixture),record_type:'valuation_only',source_job_id:'original',reports:{},report_html:{}};
+ vm.runInContext('job=onlyValue;tab=8;draw()',h.context);
+ assert(h.nodes.get('#research-status').innerHTML.includes('独立估值记录'));
+ assert(!h.nodes.get('#research-status').innerHTML.includes('已完成研究'));
+ assert(h.nodes.get('#content').innerHTML.includes('未重新生成公司研究报告'));
+ const source=fs.readFileSync('tradingagents/web/static/valuation.js','utf8');
+ assert(source.includes("+'/dated-valuation'"));
+ assert(!source.includes("api('/api/jobs',{method:'POST'"));
 }

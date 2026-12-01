@@ -34,3 +34,10 @@ def test_market_aliases_archives_and_distinct_share_classes():
 def test_company_without_completed_result_exposes_latest_task():
     result = companies([job('first', '2025-10-01', 'failed'), job('new', '2026-11-28', 'queued')])
     assert result[0]['id'] == 'new'
+
+
+def test_valuation_only_does_not_replace_latest_research_navigation():
+    rows = [job('research', '2025-10-15'), job('estimate', '2026-11-28', record_type='valuation_only')]
+    assert companies(rows)[0]['id'] == 'research'
+    assert len(history(rows, 'AAPL')) == 1
+    assert len(history(rows, 'AAPL', include_valuations=True)) == 2

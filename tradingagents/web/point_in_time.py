@@ -77,7 +77,10 @@ def historical_quote(ticker, day):
     history = instrument.history(start=(as_of - timedelta(days=900)).isoformat(),
                                  end=(date.today() + timedelta(days=1)).isoformat(),
                                  auto_adjust=False, actions=True, raise_errors=True)
-    available = history[[idx.date().isoformat() <= day for idx in history.index]]
+    from zoneinfo import ZoneInfo
+    local = datetime.now(ZoneInfo('America/New_York'))
+    cutoff = min(as_of, local.date() - timedelta(days=(local.hour, local.minute) < (16, 30)))
+    available = history[[idx.date() <= cutoff for idx in history.index]]
     if available.empty:
         raise ValueError('观察日前没有可用收盘价')
     quote_day = available.index[-1].date().isoformat()

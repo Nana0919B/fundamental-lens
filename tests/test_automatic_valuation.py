@@ -675,3 +675,21 @@ def test_historical_generation_checks_snapshot_before_network_or_model(sample, m
     monkeypatch.setattr(av, 'saved_evidence', lambda *_: pytest.fail('Must not reuse unchecked cache'))
     with pytest.raises(ValueError, match='历史'):
         av.generate(job, tmp_path)
+
+
+def test_source_only_valuation_uses_shared_math_without_research_reports(sample):
+    from tradingagents.dataflows.point_in_time import VERSION, digest, snapshot_digest
+    job, plan, docs, quote = sample
+    job['record_type'] = 'valuation_only'
+    job['reports'] = {}
+    snapshot = job['research_snapshot']
+    snapshot.update(id=job['id'], as_of_date=job['date'], peers=[])
+    snapshot['company'].update(symbol=job['ticker'], filings={'documents': docs})
+    snapshot['point_in_time'] = {'version': VERSION, 'evidence_digest': digest(docs), 'facts': [], 'quote': quote}
+    snapshot['point_in_time']['snapshot_digest'] = snapshot_digest(snapshot)
+    prepared = av.compile_plan(job, plan, docs, quote)
+    job['automatic_valuation'] = {'status': 'completed', 'binding': av.binding(job), 'prepared': prepared}
+    result = valuation.calculate(job, prepared['inputs'])
+    assert set(result['scenarios']) == {'bear', 'base', 'bull'}
+    assert result['sensitivity']['prices'][2][2] == pytest.approx(result['scenarios']['base']['price'])
+    assert job['reports'] == {}

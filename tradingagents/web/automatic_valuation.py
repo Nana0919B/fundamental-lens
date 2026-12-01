@@ -48,14 +48,15 @@ def digest(value):
 
 
 def binding(job):
-    return digest(
-        {
-            "ticker": job["ticker"],
-            "date": job["date"],
-            "snapshot": job.get("research_snapshot"),
-            "reports": {k: job.get("reports", {}).get(k) for k in REPORTS},
-        }
-    )
+    payload = {
+        "ticker": job["ticker"],
+        "date": job["date"],
+        "snapshot": job.get("research_snapshot"),
+        "reports": {k: job.get("reports", {}).get(k) for k in REPORTS},
+    }
+    if job.get('record_type') == 'valuation_only':
+        payload['record_type'] = 'valuation_only'
+    return digest(payload)
 
 
 def save(path, value):
@@ -524,6 +525,8 @@ def synthesize(job, documents, quote, llm, progress, folder, prior=None):
             )
         },
         "reports": {k: job.get("reports", {}).get(k, "")[:16000] for k in REPORTS},
+        "analysis_mode": ('仅估值：没有公司研究报告。直接依据已归档原始披露生成经营预测与估值，不生成基本面、经营、新闻或风险报告。'
+                          if job.get('record_type') == 'valuation_only' else '基于归档公司研究生成估值'),
         "sources": [{k: v for k, v in d.items() if k != "text"} for d in documents],
         "initial_text": {d["id"]: excerpts(d, "", 0) for d in documents},
         "focused_notes": {
@@ -749,9 +752,12 @@ def saved_evidence(job, folder):
 def generate(job, folder, progress=lambda text: None, *, llm=None):
     if job.get("historical_context"):
         raise ValueError("历史回测归档不能用今天生成的研究方案覆盖")
-    if not job.get("research_snapshot") or not all(
+    valuation_only = job.get('record_type') == 'valuation_only'
+    if valuation_only and (job.get('reports') or not (job.get('research_snapshot') or {}).get('point_in_time')):
+        raise ValueError('仅估值任务必须使用经校验的观察日资料，不能携带研究报告')
+    if not job.get("research_snapshot") or (not valuation_only and not all(
         job.get("reports", {}).get(k) for k in REPORTS[:3]
-    ):
+    )):
         raise ValueError("须先完成基本面、经营和财务指标研究")
     industry = job["research_snapshot"]["company"].get("profile", {}).get("industry", "") or ""
     if re.search(r"\bbanks?\b|insurance|\breit", industry, re.I):
