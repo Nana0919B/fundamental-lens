@@ -83,7 +83,7 @@ def test_missing_quarters_negative_equity_and_capex_are_not_silently_fixed():
     data["statements"]["annual"]["cashflow"]["rows"][1]["values"][0] = 10
     result = metric_history(data)
     assert result["ttm"]["values"]["revenue"] is None
-    assert result["history"][0]["values"]["roe"] is None
+    assert result["history"][0]["values"]["roe"] == -1  # 20 / average(-100, 60)
     assert result["history"][0]["values"]["free_cashflow"] is None
 
 

@@ -3,8 +3,8 @@
 No vendor calls: every computed result identifies its source cells and formula.
 """
 
-from datetime import date
 import math
+from datetime import date
 
 ALIASES = {
     "revenue": ("income", ("Total Revenue", "Operating Revenue")),
@@ -112,10 +112,10 @@ def metric_history(company):
             and 300 <= (date.fromisoformat(period) - date.fromisoformat(periods[i + 1])).days <= 400
         )
 
-        def value(key):
+        def value(key, current=current):
             return current.get(key, (None, None))[0]
 
-        def prior(key):
+        def prior(key, previous=previous, contiguous=contiguous):
             return previous.get(key, (None, None))[0] if contiguous else None
 
         def ratio(a, b):
@@ -123,6 +123,9 @@ def metric_history(company):
 
         def avg_ratio(n, d):
             a, b = value(d), prior(d)
+            if d == 'equity' and finite(a) and finite(b):
+                average = (a + b) / 2
+                return value(n) / average if finite(value(n)) and average != 0 else None
             return (
                 safe_div(value(n), (a + b) / 2)
                 if a is not None and b is not None and a > 0 and b > 0
@@ -199,7 +202,7 @@ def metric_history(company):
         if ttm["values"][key] is not None:
             ttm["evidence_refs"].extend(c[1] for c in cells)
     return {
-        "formula_version": "1.0",
+        "formula_version": "1.1",
         "definitions": {
             k: {"label": v[0], "formula": v[1], "unit": v[2]} for k, v in FORMULAS.items()
         },
@@ -207,7 +210,7 @@ def metric_history(company):
         "growth": growth,
         "ttm": ttm,
         "limitations": [
-            "历史指标按同一年度报告日匹配报表；平均余额需相邻年度。分母非正或缺失时不计算。",
+            "历史指标按同一年度报告日匹配报表；平均余额需相邻年度。ROE保留负净资产的算术结果，平均净资产为零或缺失时不计算；亏损与负净资产可能得出正ROE，不代表盈利。其他指标分母非正或缺失时不计算。",
             "供应商当前修订值不是历史时点可得值。金额不跨币种合并，未做汇率转换。",
             "自由现金流仅在资本开支为流出负值时计算；季度现金流累计口径不明时不计算 TTM。",
         ],

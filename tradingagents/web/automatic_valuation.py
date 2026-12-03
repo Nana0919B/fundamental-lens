@@ -110,9 +110,10 @@ def collect(job, folder):
             save(folder / (document["id"] + ".json"), document)
         except (requests.RequestException, ValueError) as exc:
             failures.append(entry["form"] + " 原文获取失败：" + type(exc).__name__)
-    return documents, failures or (
-        [index.get("note", "没有可用的原始披露")] if not documents else []
-    )
+    if not documents and not failures:
+        from tradingagents.dataflows.vendors.sec_edgar import missing_filing_reasons
+        failures = missing_filing_reasons(index, job['ticker'], job['date'])
+    return documents, failures
 
 
 def excerpts(document, query, start=0):

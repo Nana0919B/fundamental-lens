@@ -271,6 +271,15 @@ def get_cashflow(ticker: str, freq: str = "quarterly", as_of_date: str | None = 
     return _statement("cashflow", ticker, freq, as_of_date, "Cash Flow Statement")
 
 
+def missing_filing_reasons(index, ticker, as_of_date):
+    note = index.get('note', '')
+    if not index.get('cik'):
+        return [note or f'{ticker}未匹配可用的原始披露主体，无法核实估值输入']
+    return [f"截至观察日期 {as_of_date}，{ticker}（SEC CIK {index['cik']}）未找到可用于估值的原始定期报告。",
+            '当前支持10-K、10-Q、20-F、40-F及其修订文件；只使用观察日前已披露的文件。S-1等招股书尚未接入，因此文件列表为空不代表公司没有其他SEC披露。',
+            '缺少原始财报与附注，无法核实收入期间、全部普通股股数、债务及其他权益要求；Yahoo报表不能替代这一步，暂不生成公司估值。']
+
+
 def get_filing_documents(ticker: str, as_of_date: str) -> dict:
     """Original filings/amendments, reusing the EDGAR identity and JSON cache.
 

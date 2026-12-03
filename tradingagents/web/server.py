@@ -741,6 +741,12 @@ class Handler(BaseHTTPRequestHandler):
                 "company", {}
             ).get("symbol")
             archive = ResearchStore(STORE / "research.sqlite3")
+            from tradingagents.web.display_metrics import financial_display
+            result['display_metrics'] = financial_display(result.get('data') or {})
+            auto = result.get('automatic_valuation') or {}
+            if auto.get('status') == 'needs_review' and any(str(g).startswith('原文包含附注和经营披露') for g in auto.get('gaps', [])):
+                from tradingagents.dataflows.vendors.sec_edgar import missing_filing_reasons
+                auto['gaps'] = missing_filing_reasons((result.get('data') or {}).get('filings') or {}, ticker, result['date'])
             result["valuation_setup"] = valuation_service().prepare(result)
             result["valuation_reference_quote"] = valuation_service().reference_quote(result)
             result["versions"] = archive.history(ticker) if ticker else []
