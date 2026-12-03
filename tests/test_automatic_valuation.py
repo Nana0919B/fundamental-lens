@@ -246,7 +246,7 @@ def test_double_request_is_idempotent_and_historical_is_blocked(sample, monkeypa
         server.queue_automatic_valuation(job["id"])
 
 
-def test_application_tool_loop_verifies_and_saves_plan(sample, tmp_path):
+def test_plain_invocation_verifies_and_saves_plan_without_tools(sample, tmp_path):
     import json
 
     from langchain_core.messages import AIMessage
@@ -254,46 +254,73 @@ def test_application_tool_loop_verifies_and_saves_plan(sample, tmp_path):
     job, plan, docs, quote = sample
 
     class Model:
-        def __init__(self):
-            self.count = 0
+        count = 0
 
-        def bind_tools(self, tools, **kwargs):
-            assert {t["name"] for t in tools} == {"read_source", "submit_plan"}
-            return self
+        def bind_tools(self, *args, **kwargs):
+            pytest.fail('valuation must not bind tools')
 
         def invoke(self, messages):
+            assert all(m.type != 'tool' for m in messages)
             self.count += 1
             if self.count == 1:
-                return AIMessage(
-                    content="",
-                    tool_calls=[
-                        {
-                            "id": "read",
-                            "name": "read_source",
-                            "args": {"source_id": "S1", "query": "shares", "start": 0},
-                        }
-                    ],
-                )
-            if self.count == 2:
-                assert "All common shares" in messages[-1].content
-                return AIMessage(
-                    content="",
-                    tool_calls=[
-                        {
-                            "id": "submit",
-                            "name": "submit_plan",
-                            "args": {"plan_json": json.dumps(plan)},
-                        }
-                    ],
-                )
+                assert 'All common shares' in messages[-1].content
+                assert 'read_source' not in messages[0].content
+                return AIMessage(content=json.dumps(plan))
             return AIMessage(content='{"approved":true,"gaps":[]}')
 
     progress = []
     result = av.synthesize(job, docs, quote, Model(), progress.append, tmp_path)
-    assert result["status"] == "completed"
-    assert (tmp_path / "candidate-1.json").exists()
-    assert (tmp_path / "review-1.json").exists()
-    assert "复核" in progress[-1]
+    assert result['status'] == 'completed'
+    assert (tmp_path / 'candidate-0.json').exists()
+    assert (tmp_path / 'review-0.json').exists()
+    assert '复核' in progress[-1]
+
+
+def test_plain_json_retry_never_accepts_text_or_fabricated_numbers(sample, tmp_path):
+    import json
+
+    from langchain_core.messages import AIMessage
+
+    job, plan, docs, quote = sample
+    plan['facts']['revenue'][0]['amount'] = 999999
+
+    class Model:
+        count = 0
+
+        def invoke(self, messages):
+            assert all(m.type != 'tool' for m in messages)
+            self.count += 1
+            if self.count == 1:
+                return AIMessage(content='估值为999，接下来提交方案')
+            assert 'validation_errors' in messages[-1].content
+            return AIMessage(content=json.dumps(plan))
+
+    model = Model()
+    result = av.synthesize(job, docs, quote, model, lambda _: None, tmp_path)
+    assert model.count == 3
+    assert result['status'] == 'needs_review' and 'prepared' not in result
+    assert (tmp_path / 'response-0.json').exists()
+
+
+def test_plain_request_contains_annual_notes_beyond_first_excerpt(sample, tmp_path):
+    import json
+
+    from langchain_core.messages import AIMessage
+
+    job, _, docs, quote = sample
+    note = 'Long-Term Debt includes finance lease liabilities of 50 million.'
+    docs.append({**docs[0], 'id': 'S3', 'text': 'Earlier filing text. ' * 20000 + note})
+
+    class Model:
+        def invoke(self, messages):
+            if len(messages) == 2:
+                sources = json.loads(messages[-1].content)['sources']
+                assert note not in sources[-1]['text']
+                assert note in json.dumps(sources[-1]['financial_notes'])
+                return AIMessage(content='{"status":"not_applicable","gaps":["unsupported model"]}')
+            pytest.fail('not_applicable should not retry')
+
+    assert av.synthesize(job, docs, quote, Model(), lambda _: None, tmp_path)['status'] == 'not_applicable'
 
 
 def test_new_research_finishes_reports_then_invokes_valuation(sample, monkeypatch, tmp_path):
@@ -382,31 +409,11 @@ def test_nonblocking_gap_gets_source_review_before_plan_generation(sample, tmp_p
     class Model:
         count = 0
 
-        def bind_tools(self, *args, **kwargs):
-            return self
-
         def invoke(self, messages):
             self.count += 1
             if self.count == 1:
-                return AIMessage(
-                    content="",
-                    tool_calls=[
-                        {
-                            "id": "gap",
-                            "name": "submit_plan",
-                            "args": {
-                                "plan_json": json.dumps(
-                                    {
-                                        "status": "needs_review",
-                                        "gaps": [
-                                            "Uncertainty about whether preferred stock exists"
-                                        ],
-                                    }
-                                )
-                            },
-                        }
-                    ],
-                )
+                return AIMessage(content=json.dumps({'status': 'needs_review',
+                    'gaps': ['Uncertainty about whether preferred stock exists']}))
             if self.count == 2:
                 return AIMessage(
                     content=json.dumps(
@@ -419,16 +426,7 @@ def test_nonblocking_gap_gets_source_review_before_plan_generation(sample, tmp_p
                 )
             if self.count == 3:
                 assert "gap_review" in messages[-1].content
-                return AIMessage(
-                    content="",
-                    tool_calls=[
-                        {
-                            "id": "plan",
-                            "name": "submit_plan",
-                            "args": {"plan_json": json.dumps(plan)},
-                        }
-                    ],
-                )
+                return AIMessage(content=json.dumps(plan))
             return AIMessage(content='{"approved":true,"gaps":[]}')
 
     result = av.synthesize(job, docs, quote, Model(), lambda phase: None, tmp_path)
